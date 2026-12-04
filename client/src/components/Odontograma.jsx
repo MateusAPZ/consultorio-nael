@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, AlertCircle, Sparkles, AlertTriangle, ShieldCheck, XCircle } from 'lucide-react';
+import ToothSvg, { getToothLabel } from './ToothSvg';
 
 const STATUS_CONFIG = {
   higido: { label: 'Hígido (Saudável)', color: 'bg-emerald-500', border: 'border-emerald-500', text: 'text-emerald-700', bgSoft: 'bg-emerald-50', icon: ShieldCheck },
@@ -55,51 +56,34 @@ export default function Odontograma({ odontograma = {}, onUpdateTooth, readOnly 
         key={num}
         type="button"
         onClick={() => handleSelectTooth(num)}
-        title={`Dente ${num} - ${config.label}${data.nota ? ` (${data.nota})` : ''}`}
-        className={`group relative flex flex-col items-center justify-between p-1.5 rounded-lg border-2 transition-all duration-200 cursor-pointer
+        title={`Dente ${num} (${getToothLabel(num)}) - ${config.label}${data.nota ? ` — ${data.nota}` : ''}`}
+        className={`group relative flex flex-col items-center justify-between px-0.5 py-1.5 rounded-lg border-2 transition-all duration-200 cursor-pointer
           ${isSelected ? 'ring-2 ring-sky-500 scale-105 border-sky-500 shadow-md bg-sky-50' : 'border-slate-200 hover:border-sky-300 hover:shadow-sm bg-white'}
         `}
-        style={{ minWidth: '42px', minHeight: '68px' }}
+        style={{ minWidth: '42px', minHeight: '80px' }}
       >
         {/* Number on top if Upper, bottom if Lower */}
         {isUpper && (
-          <span className="text-[11px] font-bold text-slate-700 tracking-tighter">
+          <span className="text-[11px] font-bold text-slate-700 tracking-tighter leading-none">
             {num}
           </span>
         )}
 
-        {/* Tooth SVG Icon */}
+        {/* Anatomical Tooth SVG Icon */}
         <div className="relative my-0.5 flex items-center justify-center">
-          <svg className="w-6 h-7 transition-transform group-hover:scale-110" viewBox="0 0 24 28" fill="none">
-            {/* Tooth crown & roots representation */}
-            <path
-              d={isUpper 
-                ? "M5 10 C3 4, 9 2, 12 2 C15 2, 21 4, 19 10 C18 15, 17 22, 15 26 C14 27, 13 25, 12 21 C11 25, 10 27, 9 26 C7 22, 6 15, 5 10 Z"
-                : "M5 18 C3 24, 9 26, 12 26 C15 26, 21 24, 19 18 C18 13, 17 6, 15 2 C14 1, 13 3, 12 7 C11 3, 10 1, 9 2 C7 6, 6 13, 5 18 Z"
-              }
-              className={`transition-colors duration-150 ${
-                statusKey === 'carie' ? 'fill-rose-500 stroke-rose-600' :
-                statusKey === 'restaurado' ? 'fill-sky-500 stroke-sky-600' :
-                statusKey === 'canal' ? 'fill-purple-500 stroke-purple-600' :
-                statusKey === 'implante' ? 'fill-amber-400 stroke-amber-500' :
-                statusKey === 'extracao' ? 'fill-slate-300 stroke-slate-400 opacity-60' :
-                statusKey === 'aparelho' ? 'fill-indigo-400 stroke-indigo-500' :
-                'fill-slate-100 stroke-slate-300'
-              }`}
-              strokeWidth="1.5"
-            />
-            {statusKey === 'extracao' && (
-              <line x1="4" y1="4" x2="20" y2="24" stroke="#e11d48" strokeWidth="2.5" strokeLinecap="round" />
-            )}
-          </svg>
+          <ToothSvg
+            num={num}
+            statusKey={statusKey}
+            className="w-8 h-[50px] transition-transform duration-200 group-hover:scale-110"
+          />
 
           {data.nota && (
-            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white" />
+            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white" />
           )}
         </div>
 
         {!isUpper && (
-          <span className="text-[11px] font-bold text-slate-700 tracking-tighter">
+          <span className="text-[11px] font-bold text-slate-700 tracking-tighter leading-none">
             {num}
           </span>
         )}
@@ -133,20 +117,20 @@ export default function Odontograma({ odontograma = {}, onUpdateTooth, readOnly 
 
       {/* Dental Chart Container */}
       <div className="overflow-x-auto pb-2">
-        <div className="min-w-[650px] space-y-4">
+        <div className="min-w-[700px] space-y-4">
           {/* Arcada Superior */}
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 text-center mb-1.5">
               Arcada Superior (Maxila)
             </div>
-            <div className="flex items-center justify-center gap-6 p-2 rounded-lg bg-slate-50/70 border border-slate-100">
+            <div className="flex items-center justify-center gap-3 p-2 rounded-lg bg-slate-50/70 border border-slate-100">
               {/* Quadrante 1 (18-11) */}
-              <div className="flex gap-1.5">
+              <div className="flex gap-1">
                 {q1.map(n => renderTooth(n, true))}
               </div>
-              <div className="w-0.5 h-14 bg-sky-200 rounded-full" />
+              <div className="w-0.5 h-16 bg-sky-200 rounded-full shrink-0" />
               {/* Quadrante 2 (21-28) */}
-              <div className="flex gap-1.5">
+              <div className="flex gap-1">
                 {q2.map(n => renderTooth(n, true))}
               </div>
             </div>
@@ -157,14 +141,14 @@ export default function Odontograma({ odontograma = {}, onUpdateTooth, readOnly 
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 text-center mb-1.5">
               Arcada Inferior (Mandíbula)
             </div>
-            <div className="flex items-center justify-center gap-6 p-2 rounded-lg bg-slate-50/70 border border-slate-100">
+            <div className="flex items-center justify-center gap-3 p-2 rounded-lg bg-slate-50/70 border border-slate-100">
               {/* Quadrante 4 (48-41) */}
-              <div className="flex gap-1.5">
+              <div className="flex gap-1">
                 {q4.map(n => renderTooth(n, false))}
               </div>
-              <div className="w-0.5 h-14 bg-sky-200 rounded-full" />
+              <div className="w-0.5 h-16 bg-sky-200 rounded-full shrink-0" />
               {/* Quadrante 3 (31-38) */}
-              <div className="flex gap-1.5">
+              <div className="flex gap-1">
                 {q3.map(n => renderTooth(n, false))}
               </div>
             </div>
@@ -182,7 +166,7 @@ export default function Odontograma({ odontograma = {}, onUpdateTooth, readOnly 
               </span>
               <div>
                 <h4 className="text-sm font-bold text-slate-800">
-                  Editar Dente {selectedTooth}
+                  Editar Dente {selectedTooth} <span className="font-normal text-slate-500">— {getToothLabel(selectedTooth)}</span>
                 </h4>
                 <p className="text-xs text-slate-500">Defina o status e anotações para este dente</p>
               </div>
