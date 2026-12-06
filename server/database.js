@@ -170,38 +170,38 @@ class Database {
       changed = true;
     }
 
-    // Seed one-time test accounts (Saúde & Financeiro) so they can be tested immediately.
+    // Seed one-time test accounts (Clínico & Administrativo) so they can be tested immediately.
     // Once seeded, if the admin deletes or disables them in "Usuários & Acessos", they will NOT be recreated.
     if (!this.memoryData.testUsersSeeded) {
-      const hasSaude = this.memoryData.usuarios.some(
-        u => (u.usuario || '').trim().toLowerCase() === 'saude'
+      const hasClinico = this.memoryData.usuarios.some(
+        u => ['clinico', 'saude'].includes((u.usuario || '').trim().toLowerCase())
       );
-      const hasFinanceiro = this.memoryData.usuarios.some(
-        u => (u.usuario || '').trim().toLowerCase() === 'financeiro'
+      const hasAdministrativo = this.memoryData.usuarios.some(
+        u => ['administrativo', 'financeiro'].includes((u.usuario || '').trim().toLowerCase())
       );
 
-      if (!hasSaude) {
+      if (!hasClinico) {
         this.memoryData.usuarios.push({
           id: 'usr_test_saude',
-          nome: 'Dra. Ana (Teste Saúde)',
-          usuario: 'saude',
+          nome: 'Dra. Ana (Teste Clínico)',
+          usuario: 'clinico',
           senhaHash: hashPassword('123456'),
           registro: 'CRO-TESTE',
-          cargo: 'Cirurgiã-Dentista (Teste)',
+          cargo: 'Cirurgiã-Dentista (Modo Clínico)',
           nivelAcesso: ACCESS_LEVELS.SAUDE,
           ativo: true,
           criadoEm: getTodayString()
         });
       }
 
-      if (!hasFinanceiro) {
+      if (!hasAdministrativo) {
         this.memoryData.usuarios.push({
           id: 'usr_test_financeiro',
-          nome: 'Carlos (Teste Financeiro)',
-          usuario: 'financeiro',
+          nome: 'Carlos (Teste Administrativo)',
+          usuario: 'administrativo',
           senhaHash: hashPassword('123456'),
           registro: '',
-          cargo: 'Gestão Financeira (Teste)',
+          cargo: 'Administrativo / Financeiro (Teste)',
           nivelAcesso: ACCESS_LEVELS.FINANCEIRO,
           ativo: true,
           criadoEm: getTodayString()
@@ -209,6 +209,23 @@ class Database {
       }
 
       this.memoryData.testUsersSeeded = true;
+      this.memoryData.testUsersRenamedV2 = true;
+      changed = true;
+    } else if (!this.memoryData.testUsersRenamedV2) {
+      // One-time rename of previously seeded test accounts to clinico / administrativo
+      const oldSaude = this.memoryData.usuarios.find(u => u.id === 'usr_test_saude');
+      if (oldSaude && (oldSaude.usuario || '').toLowerCase() === 'saude') {
+        oldSaude.usuario = 'clinico';
+        oldSaude.nome = 'Dra. Ana (Teste Clínico)';
+        oldSaude.cargo = 'Cirurgiã-Dentista (Modo Clínico)';
+      }
+      const oldFin = this.memoryData.usuarios.find(u => u.id === 'usr_test_financeiro');
+      if (oldFin && (oldFin.usuario || '').toLowerCase() === 'financeiro') {
+        oldFin.usuario = 'administrativo';
+        oldFin.nome = 'Carlos (Teste Administrativo)';
+        oldFin.cargo = 'Administrativo / Financeiro (Teste)';
+      }
+      this.memoryData.testUsersRenamedV2 = true;
       changed = true;
     }
 
@@ -325,7 +342,7 @@ class Database {
     if (!usuario || usuario.length < 3) throw new Error('O login do usuário deve ter ao menos 3 caracteres.');
     if (!senha || senha.length < 4) throw new Error('A senha deve ter ao menos 4 caracteres.');
     if (!VALID_ACCESS_LEVELS.includes(nivelAcesso)) {
-      throw new Error('Nível de acesso inválido. Escolha: Completo, Saúde ou Financeiro.');
+      throw new Error('Nível de acesso inválido. Escolha: Completo, Clínico ou Administrativo.');
     }
 
     const exists = data.usuarios.some(

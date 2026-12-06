@@ -51,7 +51,7 @@ export default function LoginPage({ onLoginSuccess }) {
 
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[11px] font-semibold mb-2">
               <Sparkles className="w-3 h-3" />
-              <span>Acesso por Perfil • Saúde, Financeiro & Gestão</span>
+              <span>Acesso por Perfil • Clínico, Administrativo & Completo</span>
             </div>
 
             <h1 className="text-2xl font-black tracking-tight text-white">

@@ -7,9 +7,9 @@ export const ACCESS_LEVELS = {
 export const ACCESS_LEVEL_META = {
   completo: {
     key: 'completo',
-    label: 'Acesso Completo',
+    label: 'Modo Completo',
     shortLabel: 'Completo',
-    tagline: 'Clínico + Financeiro + Usuários',
+    tagline: 'Clínico + Administrativo + Usuários',
     description:
       'Acesso total à plataforma: prontuários, agenda, financeiro completo, backup e gerenciamento de usuários e níveis de acesso.',
     badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
@@ -19,11 +19,11 @@ export const ACCESS_LEVEL_META = {
   },
   saude: {
     key: 'saude',
-    label: 'Módulo Saúde',
-    shortLabel: 'Saúde',
+    label: 'Modo Clínico',
+    shortLabel: 'Clínico',
     tagline: 'Prontuário, Odontograma & Agenda',
     description:
-      'Acesso exclusivo à área clínica: agenda de consultas, cadastro de pacientes, odontograma, anamnese, evoluções e fotos. Sem acesso a valores ou financeiro.',
+      'Acesso exclusivo à área clínica: agenda de consultas, cadastro de pacientes, odontograma, anamnese, evoluções e fotos. Sem acesso a valores ou administrativo.',
     badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
     lightBadgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
     accentBorder: 'border-sky-500 bg-sky-50/70 ring-sky-500',
@@ -31,11 +31,11 @@ export const ACCESS_LEVEL_META = {
   },
   financeiro: {
     key: 'financeiro',
-    label: 'Módulo Financeiro',
-    shortLabel: 'Financeiro',
-    tagline: 'Cobranças, Caixa & Inadimplência',
+    label: 'Modo Administrativo',
+    shortLabel: 'Administrativo',
+    tagline: 'Financeiro, Cobranças & Inadimplência',
     description:
-      'Acesso exclusivo à gestão financeira: painel de recebimentos, faturas pendentes/atrasadas, baixas e relatórios. Sem acesso a prontuários clínicos (LGPD).',
+      'Acesso exclusivo à gestão administrativa e financeira: painel de recebimentos, faturas pendentes/atrasadas, baixas e relatórios. Sem acesso a prontuários clínicos (LGPD).',
     badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
     lightBadgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     accentBorder: 'border-emerald-500 bg-emerald-50/70 ring-emerald-500',

@@ -43,10 +43,10 @@ export default function DashboardView({
     : 'from-sky-700 via-sky-800 to-indigo-900';
 
   const bannerBadge = isOnlyHealth
-    ? 'Painel Clínico • Módulo Saúde'
+    ? 'Painel Clínico • Modo Clínico'
     : isOnlyFinance
-      ? 'Painel Financeiro • Módulo Finanças'
-      : 'Painel Completo • Clínica & Finanças';
+      ? 'Painel Administrativo • Modo Administrativo'
+      : 'Painel Completo • Clínico & Administrativo';
 
   return (
     <div className="space-y-6 animate-fadeIn">

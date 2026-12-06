@@ -261,16 +261,16 @@ export default function App() {
                     ? 'Painel Geral'
                     : hasHealth
                       ? 'Painel Clínico'
-                      : 'Painel Financeiro'}
+                      : 'Painel Administrativo'}
                 </span>
               </div>
             </button>
 
-            {/* Módulo Saúde / Clínico */}
+            {/* Modo Clínico */}
             {hasHealth && (
               <>
                 <div className="pt-3 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Área da Saúde
+                  Modo Clínico
                 </div>
 
                 <button
@@ -311,11 +311,11 @@ export default function App() {
               </>
             )}
 
-            {/* Módulo Financeiro */}
+            {/* Modo Administrativo */}
             {hasFinance && (
               <>
                 <div className="pt-3 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Área Financeira
+                  Modo Administrativo
                 </div>
 
                 <button
@@ -339,11 +339,11 @@ export default function App() {
               </>
             )}
 
-            {/* Administração (Exclusivo Completo) */}
+            {/* Gestão do Sistema (Exclusivo Completo) */}
             {hasAdmin && (
               <>
                 <div className="pt-3 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Administração
+                  Gestão do Sistema
                 </div>
 
                 <button

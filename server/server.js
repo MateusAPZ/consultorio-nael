@@ -65,7 +65,7 @@ function requireAuth(req, res, next) {
 function requireHealth(req, res, next) {
   if (!hasHealthAccess(req.user.nivelAcesso)) {
     return res.status(403).json({
-      error: 'Acesso negado: este recurso exige permissão do módulo Saúde ou Acesso Completo.'
+      error: 'Acesso negado: este recurso exige permissão do Modo Clínico ou Modo Completo.'
     });
   }
   next();
@@ -74,7 +74,7 @@ function requireHealth(req, res, next) {
 function requireFinance(req, res, next) {
   if (!hasFinanceAccess(req.user.nivelAcesso)) {
     return res.status(403).json({
-      error: 'Acesso negado: este recurso exige permissão do módulo Financeiro ou Acesso Completo.'
+      error: 'Acesso negado: este recurso exige permissão do Modo Administrativo ou Modo Completo.'
     });
   }
   next();
@@ -83,7 +83,7 @@ function requireFinance(req, res, next) {
 function requireAdmin(req, res, next) {
   if (!isAdminAccess(req.user.nivelAcesso)) {
     return res.status(403).json({
-      error: 'Acesso negado: recurso exclusivo para usuários com Acesso Completo (Administrador).'
+      error: 'Acesso negado: recurso exclusivo para usuários do Modo Completo.'
     });
   }
   next();
