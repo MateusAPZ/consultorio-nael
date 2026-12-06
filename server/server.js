@@ -54,11 +54,21 @@ function requireAuth(req, res, next) {
   const user = db.getUserById(payload.userId);
   if (!user || user.ativo === false) {
     return res.status(401).json({
-      error: 'Usuário inválido ou desativado. Faça login novamente.'
+      error: 'Usuário inválido ou desativado. Contate a administração.'
     });
   }
 
   req.user = user;
+  next();
+}
+
+function requirePasswordChanged(req, res, next) {
+  if (req.user?.mustChangePassword) {
+    return res.status(403).json({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+      error: 'Você precisa trocar sua senha temporária antes de acessar o sistema.'
+    });
+  }
   next();
 }
 
@@ -71,7 +81,7 @@ function requireHealth(req, res, next) {
   next();
 }
 
-function requireFinance(req, res, next) {
+function requireAdministrativo(req, res, next) {
   if (!hasFinanceAccess(req.user.nivelAcesso)) {
     return res.status(403).json({
       error: 'Acesso negado: este recurso exige permissão do Modo Administrativo ou Modo Completo.'
@@ -80,7 +90,7 @@ function requireFinance(req, res, next) {
   next();
 }
 
-function requireAdmin(req, res, next) {
+function requireCompleto(req, res, next) {
   if (!isAdminAccess(req.user.nivelAcesso)) {
     return res.status(403).json({
       error: 'Acesso negado: recurso exclusivo para usuários do Modo Completo.'
@@ -91,7 +101,7 @@ function requireAdmin(req, res, next) {
 
 // --- PUBLIC API ROUTES ---
 
-// Login multi-usuário por nível de acesso (Completo, Saúde ou Financeiro)
+// Login multi-usuário (aceita login ou e-mail)
 app.post('/api/login', (req, res) => {
   const { username, password } = req.body || {};
   const result = db.authenticateUser(username, password);
@@ -106,7 +116,8 @@ app.post('/api/login', (req, res) => {
   const token = signToken({
     userId: result.user.id,
     usuario: result.user.usuario,
-    nivelAcesso: result.user.nivelAcesso
+    nivelAcesso: result.user.nivelAcesso,
+    administracao_id: result.user.administracao_id
   });
 
   return res.json({
@@ -121,23 +132,37 @@ app.get('/api/status', (req, res) => {
   res.json({
     status: 'ok',
     sistema: 'Dr. Nael Odontologia',
-    versao: '2.0.0',
+    versao: '3.0.0',
     niveisAcesso: Object.values(ACCESS_LEVELS),
     timestamp: new Date().toISOString()
   });
 });
 
-// --- PROTECTED API ROUTES ---
+// --- AUTHENTICATED ROUTES (ALLOWED EVEN BEFORE PASSWORD CHANGE) ---
 
-// Usuário logado (valida sessão e atualiza permissões)
 app.get('/api/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
-// Dashboard (filtrado automaticamente conforme o nível de acesso)
-app.get('/api/dashboard', requireAuth, (req, res) => {
+app.post('/api/auth/change-password', requireAuth, (req, res) => {
   try {
-    const stats = db.getDashboardStats(req.user.nivelAcesso);
+    const { currentPassword, newPassword } = req.body || {};
+    const updatedUser = db.changeOwnPassword(req.user.id, currentPassword, newPassword);
+    res.json({
+      success: true,
+      user: updatedUser
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao alterar senha.' });
+  }
+});
+
+// --- PROTECTED ROUTES (REQUIRE PASSWORD CHANGED) ---
+
+// Dashboard (filtrado automaticamente conforme nível de acesso, administração e dentista)
+app.get('/api/dashboard', requireAuth, requirePasswordChanged, (req, res) => {
+  try {
+    const stats = db.getDashboardStats(req.user);
     res.json(stats);
   } catch (err) {
     console.error('Erro no dashboard:', err);
@@ -145,13 +170,23 @@ app.get('/api/dashboard', requireAuth, (req, res) => {
   }
 });
 
-// Backup completo do banco de dados (Exclusivo Acesso Completo)
-app.get('/api/backup', requireAuth, requireAdmin, (req, res) => {
+// Auditoria (Modo Administrativo ou Modo Completo — isolado por administracao_id)
+app.get('/api/auditoria', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
   try {
-    const data = db.exportBackup();
+    const logs = db.getAuditoriaLogs(req.user, req.query);
+    res.json(logs);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao carregar logs de auditoria' });
+  }
+});
+
+// Backup completo da administração (Exclusivo Modo Completo)
+app.get('/api/backup', requireAuth, requirePasswordChanged, requireCompleto, (req, res) => {
+  try {
+    const data = db.exportBackup(req.user);
     res.setHeader(
       'Content-disposition',
-      `attachment; filename=backup-consultorio-nael-${new Date().toISOString().slice(0, 10)}.json`
+      `attachment; filename=backup-consultorio-${new Date().toISOString().slice(0, 10)}.json`
     );
     res.setHeader('Content-type', 'application/json');
     res.send(JSON.stringify(data, null, 2));
@@ -160,27 +195,102 @@ app.get('/api/backup', requireAuth, requireAdmin, (req, res) => {
   }
 });
 
-// --- GESTÃO DE USUÁRIOS & NÍVEIS DE ACESSO (Exclusivo Acesso Completo) ---
-app.get('/api/usuarios', requireAuth, requireAdmin, (req, res) => {
+// --- FUNCIONALIDADE A: DENTISTAS AFILIADOS (Modo Administrativo ou Modo Completo) ---
+app.get('/api/dentistas', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
   try {
-    res.json(db.getUsers());
+    const dentistas = db.getDentistas(req.user, req.query);
+    res.json(dentistas);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao listar dentistas' });
+  }
+});
+
+app.get('/api/dentistas/:id', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
+  try {
+    const dent = db.getDentistaById(req.user, req.params.id);
+    if (!dent) {
+      return res.status(404).json({ error: 'Dentista não encontrado nesta administração.' });
+    }
+    res.json(dent);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao buscar dentista' });
+  }
+});
+
+app.post('/api/dentistas', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
+  try {
+    const created = db.createDentista(req.user, req.body || {});
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao cadastrar dentista' });
+  }
+});
+
+app.put('/api/dentistas/:id', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
+  try {
+    const updated = db.updateDentista(req.user, req.params.id, req.body || {});
+    if (!updated) {
+      return res.status(404).json({ error: 'Dentista não encontrado nesta administração.' });
+    }
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao atualizar dentista' });
+  }
+});
+
+app.post('/api/dentistas/:id/redefinir-senha', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
+  try {
+    const result = db.resetDentistaPassword(req.user, req.params.id);
+    if (!result) {
+      return res.status(404).json({ error: 'Dentista não encontrado nesta administração.' });
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao redefinir senha do dentista' });
+  }
+});
+
+// --- FUNCIONALIDADE B: VÍNCULOS PACIENTE <-> DENTISTA (Modo Administrativo ou Modo Completo) ---
+app.post('/api/pacientes/:id/dentistas', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
+  try {
+    const result = db.atribuirDentistaPaciente(req.user, req.params.id, req.body || {});
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao vincular dentista ao paciente' });
+  }
+});
+
+app.delete('/api/paciente-dentista/:vinculoId', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
+  try {
+    const motivo = (req.body && req.body.motivo) || (req.query && req.query.motivo) || '';
+    const result = db.removerVinculoDentista(req.user, req.params.vinculoId, { motivo });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Erro ao remover vínculo do dentista' });
+  }
+});
+
+// --- GESTÃO DE USUÁRIOS & NÍVEIS DE ACESSO (Exclusivo Modo Completo) ---
+app.get('/api/usuarios', requireAuth, requirePasswordChanged, requireCompleto, (req, res) => {
+  try {
+    res.json(db.getUsers(req.user));
   } catch (err) {
     res.status(500).json({ error: 'Erro ao listar usuários' });
   }
 });
 
-app.post('/api/usuarios', requireAuth, requireAdmin, (req, res) => {
+app.post('/api/usuarios', requireAuth, requirePasswordChanged, requireCompleto, (req, res) => {
   try {
-    const novo = db.createUser(req.body || {});
+    const novo = db.createUser(req.body || {}, req.user);
     res.status(201).json(novo);
   } catch (err) {
     res.status(400).json({ error: err.message || 'Erro ao criar usuário' });
   }
 });
 
-app.put('/api/usuarios/:id', requireAuth, requireAdmin, (req, res) => {
+app.put('/api/usuarios/:id', requireAuth, requirePasswordChanged, requireCompleto, (req, res) => {
   try {
-    const atualizado = db.updateUser(req.params.id, req.body || {});
+    const atualizado = db.updateUser(req.params.id, req.body || {}, req.user);
     if (!atualizado) {
       return res.status(404).json({ error: 'Usuário não encontrado' });
     }
@@ -190,12 +300,12 @@ app.put('/api/usuarios/:id', requireAuth, requireAdmin, (req, res) => {
   }
 });
 
-app.delete('/api/usuarios/:id', requireAuth, requireAdmin, (req, res) => {
+app.delete('/api/usuarios/:id', requireAuth, requirePasswordChanged, requireCompleto, (req, res) => {
   try {
     if (req.params.id === req.user.id) {
       return res.status(400).json({ error: 'Você não pode excluir o próprio usuário enquanto estiver logado.' });
     }
-    const ok = db.deleteUser(req.params.id);
+    const ok = db.deleteUser(req.params.id, req.user);
     if (!ok) {
       return res.status(404).json({ error: 'Usuário não encontrado' });
     }
@@ -206,24 +316,27 @@ app.delete('/api/usuarios/:id', requireAuth, requireAdmin, (req, res) => {
 });
 
 // --- PACIENTES ---
-// Listagem: Financeiro recebe apenas dados cadastrais básicos (sem prontuário/anamnese/odontograma);
-// Saúde recebe dados clínicos sem resumo financeiro; Completo recebe tudo.
-app.get('/api/pacientes', requireAuth, (req, res) => {
+app.get('/api/pacientes', requireAuth, requirePasswordChanged, (req, res) => {
   try {
-    const { q } = req.query;
-    const pacientes = db.getPacientes(q, req.user.nivelAcesso);
+    const { q, dentistaId } = req.query;
+    const pacientes = db.getPacientes(q, req.user, { dentistaId });
     res.json(pacientes);
   } catch (err) {
     res.status(500).json({ error: 'Erro ao listar pacientes' });
   }
 });
 
-// Prontuário completo: exclusivo Saúde ou Completo
-app.get('/api/pacientes/:id', requireAuth, requireHealth, (req, res) => {
+// Prontuário clínico completo: exclusivo Modo Clínico ou Modo Completo (e dentista só acessa seus vinculados!)
+app.get('/api/pacientes/:id', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    const paciente = db.getPacienteById(req.params.id, req.user.nivelAcesso);
+    const paciente = db.getPacienteById(req.params.id, req.user);
     if (!paciente) {
       return res.status(404).json({ error: 'Paciente não encontrado' });
+    }
+    if (paciente.__forbidden) {
+      return res.status(403).json({
+        error: 'Acesso negado: este paciente não está vinculado a você.'
+      });
     }
     res.json(paciente);
   } catch (err) {
@@ -231,20 +344,24 @@ app.get('/api/pacientes/:id', requireAuth, requireHealth, (req, res) => {
   }
 });
 
-app.post('/api/pacientes', requireAuth, requireHealth, (req, res) => {
+// Cadastro de paciente: permitido tanto na recepção/Administrativo quanto no Clínico/Completo
+app.post('/api/pacientes', requireAuth, requirePasswordChanged, (req, res) => {
   try {
-    const novo = db.createPaciente(req.body);
+    const novo = db.createPaciente(req.body || {}, req.user);
     res.status(201).json(novo);
   } catch (err) {
-    res.status(500).json({ error: 'Erro ao cadastrar paciente' });
+    res.status(400).json({ error: err.message || 'Erro ao cadastrar paciente' });
   }
 });
 
-app.put('/api/pacientes/:id', requireAuth, requireHealth, (req, res) => {
+app.put('/api/pacientes/:id', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    const atualizado = db.updatePaciente(req.params.id, req.body);
+    const atualizado = db.updatePaciente(req.params.id, req.body, req.user);
     if (!atualizado) {
       return res.status(404).json({ error: 'Paciente não encontrado' });
+    }
+    if (atualizado.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este paciente.' });
     }
     res.json(atualizado);
   } catch (err) {
@@ -252,21 +369,27 @@ app.put('/api/pacientes/:id', requireAuth, requireHealth, (req, res) => {
   }
 });
 
-app.delete('/api/pacientes/:id', requireAuth, requireHealth, (req, res) => {
+app.delete('/api/pacientes/:id', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    db.deletePaciente(req.params.id);
+    const ok = db.deletePaciente(req.params.id, req.user);
+    if (ok && ok.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este paciente.' });
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao remover paciente' });
   }
 });
 
-// Evolução Clínica (Saúde ou Completo)
-app.post('/api/pacientes/:id/evolucoes', requireAuth, requireHealth, (req, res) => {
+// Evolução Clínica (Modo Clínico ou Completo)
+app.post('/api/pacientes/:id/evolucoes', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    const evolucao = db.addEvolucao(req.params.id, req.body, req.user.nivelAcesso);
+    const evolucao = db.addEvolucao(req.params.id, req.body, req.user);
     if (!evolucao) {
       return res.status(404).json({ error: 'Paciente não encontrado' });
+    }
+    if (evolucao.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este paciente.' });
     }
     res.status(201).json(evolucao);
   } catch (err) {
@@ -274,13 +397,16 @@ app.post('/api/pacientes/:id/evolucoes', requireAuth, requireHealth, (req, res) 
   }
 });
 
-// Odontograma (Saúde ou Completo)
-app.post('/api/pacientes/:id/odontograma', requireAuth, requireHealth, (req, res) => {
+// Odontograma (Modo Clínico ou Completo)
+app.post('/api/pacientes/:id/odontograma', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
     const { dente, status, nota } = req.body;
-    const odontograma = db.updateOdontograma(req.params.id, dente, status, nota);
+    const odontograma = db.updateOdontograma(req.params.id, dente, status, nota, req.user);
     if (!odontograma) {
       return res.status(404).json({ error: 'Paciente não encontrado' });
+    }
+    if (odontograma.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este paciente.' });
     }
     res.json(odontograma);
   } catch (err) {
@@ -288,23 +414,23 @@ app.post('/api/pacientes/:id/odontograma', requireAuth, requireHealth, (req, res
   }
 });
 
-// Fotos e Exames Clínicos do Paciente (Saúde ou Completo)
-app.post('/api/pacientes/:id/fotos', requireAuth, requireHealth, (req, res) => {
+// Fotos e Exames Clínicos (Modo Clínico ou Completo)
+app.post('/api/pacientes/:id/fotos', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
     const { imagem, titulo, categoria, notas, data } = req.body || {};
     if (!imagem) {
       return res.status(400).json({ error: 'Nenhuma imagem foi informada.' });
     }
-    const foto = db.addFoto(req.params.id, {
-      imagem,
-      titulo,
-      categoria,
-      notas,
-      data,
-      profissional: req.user.nome
-    });
+    const foto = db.addFoto(
+      req.params.id,
+      { imagem, titulo, categoria, notas, data, profissional: req.user.nome },
+      req.user
+    );
     if (!foto) {
       return res.status(404).json({ error: 'Paciente não encontrado.' });
+    }
+    if (foto.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este paciente.' });
     }
     res.status(201).json(foto);
   } catch (err) {
@@ -313,9 +439,12 @@ app.post('/api/pacientes/:id/fotos', requireAuth, requireHealth, (req, res) => {
   }
 });
 
-app.delete('/api/pacientes/:id/fotos/:fotoId', requireAuth, requireHealth, (req, res) => {
+app.delete('/api/pacientes/:id/fotos/:fotoId', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    const ok = db.deleteFoto(req.params.id, req.params.fotoId);
+    const ok = db.deleteFoto(req.params.id, req.params.fotoId, req.user);
+    if (ok && ok.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este paciente.' });
+    }
     if (!ok) {
       return res.status(404).json({ error: 'Foto não encontrada.' });
     }
@@ -326,30 +455,33 @@ app.delete('/api/pacientes/:id/fotos/:fotoId', requireAuth, requireHealth, (req,
   }
 });
 
-// --- AGENDAMENTOS (Saúde ou Completo) ---
-app.get('/api/agendamentos', requireAuth, requireHealth, (req, res) => {
+// --- AGENDAMENTOS (Modo Clínico ou Completo) ---
+app.get('/api/agendamentos', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    const agendamentos = db.getAgendamentos(req.query, req.user.nivelAcesso);
+    const agendamentos = db.getAgendamentos(req.query, req.user);
     res.json(agendamentos);
   } catch (err) {
     res.status(500).json({ error: 'Erro ao buscar agendamentos' });
   }
 });
 
-app.post('/api/agendamentos', requireAuth, requireHealth, (req, res) => {
+app.post('/api/agendamentos', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    const novo = db.createAgendamento(req.body, req.user.nivelAcesso);
+    const novo = db.createAgendamento(req.body, req.user);
     res.status(201).json(novo);
   } catch (err) {
-    res.status(500).json({ error: 'Erro ao criar agendamento' });
+    res.status(400).json({ error: err.message || 'Erro ao criar agendamento' });
   }
 });
 
-app.put('/api/agendamentos/:id', requireAuth, requireHealth, (req, res) => {
+app.put('/api/agendamentos/:id', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    const atualizado = db.updateAgendamento(req.params.id, req.body);
+    const atualizado = db.updateAgendamento(req.params.id, req.body, req.user);
     if (!atualizado) {
       return res.status(404).json({ error: 'Agendamento não encontrado' });
+    }
+    if (atualizado.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este agendamento.' });
     }
     res.json(atualizado);
   } catch (err) {
@@ -357,37 +489,40 @@ app.put('/api/agendamentos/:id', requireAuth, requireHealth, (req, res) => {
   }
 });
 
-app.delete('/api/agendamentos/:id', requireAuth, requireHealth, (req, res) => {
+app.delete('/api/agendamentos/:id', requireAuth, requirePasswordChanged, requireHealth, (req, res) => {
   try {
-    db.deleteAgendamento(req.params.id);
+    const ok = db.deleteAgendamento(req.params.id, req.user);
+    if (ok && ok.__forbidden) {
+      return res.status(403).json({ error: 'Acesso negado a este agendamento.' });
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao excluir agendamento' });
   }
 });
 
-// --- FINANCEIRO / PAGAMENTOS (Financeiro ou Completo) ---
-app.get('/api/pagamentos', requireAuth, requireFinance, (req, res) => {
+// --- FINANCEIRO / PAGAMENTOS (Modo Administrativo ou Completo) ---
+app.get('/api/pagamentos', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
   try {
-    const pagamentos = db.getPagamentos(req.query);
+    const pagamentos = db.getPagamentos(req.query, req.user);
     res.json(pagamentos);
   } catch (err) {
     res.status(500).json({ error: 'Erro ao listar pagamentos' });
   }
 });
 
-app.post('/api/pagamentos', requireAuth, requireFinance, (req, res) => {
+app.post('/api/pagamentos', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
   try {
-    const novo = db.createPagamento(req.body);
+    const novo = db.createPagamento(req.body, req.user);
     res.status(201).json(novo);
   } catch (err) {
-    res.status(500).json({ error: 'Erro ao lançar pagamento' });
+    res.status(400).json({ error: err.message || 'Erro ao lançar pagamento' });
   }
 });
 
-app.put('/api/pagamentos/:id', requireAuth, requireFinance, (req, res) => {
+app.put('/api/pagamentos/:id', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
   try {
-    const atualizado = db.updatePagamento(req.params.id, req.body);
+    const atualizado = db.updatePagamento(req.params.id, req.body, req.user);
     if (!atualizado) {
       return res.status(404).json({ error: 'Pagamento não encontrado' });
     }
@@ -397,9 +532,9 @@ app.put('/api/pagamentos/:id', requireAuth, requireFinance, (req, res) => {
   }
 });
 
-app.put('/api/pagamentos/:id/pagar', requireAuth, requireFinance, (req, res) => {
+app.put('/api/pagamentos/:id/pagar', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
   try {
-    const pago = db.marcarComoPago(req.params.id, req.body);
+    const pago = db.marcarComoPago(req.params.id, req.body, req.user);
     if (!pago) {
       return res.status(404).json({ error: 'Pagamento não encontrado' });
     }
@@ -409,9 +544,9 @@ app.put('/api/pagamentos/:id/pagar', requireAuth, requireFinance, (req, res) => 
   }
 });
 
-app.delete('/api/pagamentos/:id', requireAuth, requireFinance, (req, res) => {
+app.delete('/api/pagamentos/:id', requireAuth, requirePasswordChanged, requireAdministrativo, (req, res) => {
   try {
-    db.deletePagamento(req.params.id);
+    db.deletePagamento(req.params.id, req.user);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao excluir pagamento' });

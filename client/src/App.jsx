@@ -1,15 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Calendar, Users, DollarSign, LayoutDashboard,
-  ShieldCheck, HeartPulse, Crown,
+  ShieldCheck, HeartPulse, Crown, Stethoscope, UserCheck,
   Menu, X, LogOut
 } from 'lucide-react';
 import LoginPage from './components/LoginPage';
+import ChangePasswordScreen from './components/ChangePasswordScreen';
 import DashboardView from './components/DashboardView';
 import AgendaView from './components/AgendaView';
 import PacientesView from './components/PacientesView';
 import ProntuarioView from './components/ProntuarioView';
 import FinanceiroView from './components/FinanceiroView';
+import DentistasView from './components/DentistasView';
+import AdminPacientesView from './components/AdminPacientesView';
 import UsuariosView from './components/UsuariosView';
 import ModalNovoPaciente from './components/ModalNovoPaciente';
 import ModalNovoAgendamento from './components/ModalNovoAgendamento';
@@ -97,10 +100,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user?.id) {
+    if (user?.id && !user?.mustChangePassword) {
       loadInitialData();
+    } else {
+      setLoading(false);
     }
-  }, [user?.id, user?.nivelAcesso, loadInitialData]);
+  }, [user?.id, user?.nivelAcesso, user?.mustChangePassword, loadInitialData]);
 
   // Enforce allowed view whenever access level changes
   const hasHealth = canAccessHealth(user);
@@ -110,7 +115,7 @@ export default function App() {
   const isViewAllowed = useCallback((view) => {
     if (view === 'dashboard') return true;
     if (view === 'agenda' || view === 'pacientes' || view === 'prontuario') return hasHealth;
-    if (view === 'financeiro') return hasFinance;
+    if (view === 'financeiro' || view === 'admin-dentistas' || view === 'admin-pacientes') return hasFinance;
     if (view === 'usuarios') return hasAdmin;
     return false;
   }, [hasHealth, hasFinance, hasAdmin]);
@@ -128,6 +133,20 @@ export default function App() {
           setCurrentView('dashboard');
           setUser(loggedUser);
         }}
+      />
+    );
+  }
+
+  // Mandatory first-login temporary password change
+  if (user.mustChangePassword) {
+    return (
+      <ChangePasswordScreen
+        user={user}
+        onPasswordChanged={(updatedUser) => {
+          setCurrentView('dashboard');
+          setUser(updatedUser);
+        }}
+        onLogout={handleLogout}
       />
     );
   }
@@ -319,6 +338,39 @@ export default function App() {
                 </div>
 
                 <button
+                  onClick={() => navigateTo('admin-dentistas')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'admin-dentistas'
+                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Stethoscope className="w-4 h-4" />
+                    <span>Dentistas</span>
+                  </div>
+                  {stats?.dentistasAtivos > 0 && (
+                    <span className="text-[10px] font-semibold text-emerald-400">
+                      {stats.dentistasAtivos}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => navigateTo('admin-pacientes')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'admin-pacientes'
+                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <UserCheck className="w-4 h-4" />
+                    <span>Pacientes & Vínculos</span>
+                  </div>
+                </button>
+
+                <button
                   onClick={() => navigateTo('financeiro')}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     currentView === 'financeiro'
@@ -501,6 +553,18 @@ export default function App() {
                   onBack={() => navigateTo('pacientes')}
                   onOpenNovoAgendamento={handleOpenAgendamento}
                   onDeletePaciente={handleDeletePaciente}
+                />
+              )}
+
+              {currentView === 'admin-dentistas' && hasFinance && (
+                <DentistasView />
+              )}
+
+              {currentView === 'admin-pacientes' && hasFinance && (
+                <AdminPacientesView
+                  canHealth={hasHealth}
+                  onSelectPaciente={handleSelectPaciente}
+                  onDataChanged={loadInitialData}
                 />
               )}
 

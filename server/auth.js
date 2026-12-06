@@ -7,6 +7,7 @@ export const ACCESS_LEVELS = {
 };
 
 export const VALID_ACCESS_LEVELS = Object.values(ACCESS_LEVELS);
+export const DEFAULT_ADMIN_ID = 'adm_principal';
 
 export function hasHealthAccess(level) {
   return level === ACCESS_LEVELS.COMPLETO || level === ACCESS_LEVELS.SAUDE;
@@ -44,6 +45,37 @@ export function verifyPassword(password, storedHash) {
   const derivedBuf = crypto.scryptSync(String(password), salt, 64);
   if (keyBuf.length !== derivedBuf.length) return false;
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+export function generateTemporaryPassword(length = 10) {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '@#$!';
+  const all = upper + lower + digits + symbols;
+
+  // Ensure strong mix
+  const chars = [
+    upper[crypto.randomInt(upper.length)],
+    upper[crypto.randomInt(upper.length)],
+    lower[crypto.randomInt(lower.length)],
+    lower[crypto.randomInt(lower.length)],
+    digits[crypto.randomInt(digits.length)],
+    digits[crypto.randomInt(digits.length)],
+    symbols[crypto.randomInt(symbols.length)]
+  ];
+
+  while (chars.length < length) {
+    chars.push(all[crypto.randomInt(all.length)]);
+  }
+
+  // Fisher-Yates shuffle with crypto.randomInt
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return chars.join('');
 }
 
 export function signToken(payload) {
@@ -95,9 +127,13 @@ export function sanitizeUser(user) {
     id: user.id,
     nome: user.nome,
     usuario: user.usuario,
+    email: user.email || '',
     registro: user.registro || '',
     cargo: user.cargo || '',
     nivelAcesso: user.nivelAcesso || ACCESS_LEVELS.SAUDE,
+    administracao_id: user.administracao_id || DEFAULT_ADMIN_ID,
+    dentista_id: user.dentista_id || null,
+    mustChangePassword: Boolean(user.mustChangePassword),
     ativo: user.ativo !== false,
     criadoEm: user.criadoEm || ''
   };

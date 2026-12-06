@@ -226,6 +226,12 @@ export default function AgendaView({
                         {statusConfig.label}
                       </span>
 
+                      {ag.vinculadoAoDentista && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800 border border-sky-200">
+                          Seu Paciente
+                        </span>
+                      )}
+
                       {/* Pagamento Status Alert Badge */}
                       {canFinance && (
                         temAtraso ? (

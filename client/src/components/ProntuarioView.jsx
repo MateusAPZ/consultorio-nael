@@ -3,7 +3,7 @@ import {
   ArrowLeft, User, Phone, Mail, MapPin, ShieldAlert, HeartPulse, 
   Calendar, DollarSign, Plus, Printer, FileText, CheckCircle2, 
   AlertTriangle, Clock, MessageSquare, AlertCircle, Edit, ExternalLink,
-  Camera, Image as ImageIcon, Trash2, Download, Maximize2, X
+  Camera, Image as ImageIcon, Trash2, Download, Maximize2, X, Stethoscope, History
 } from 'lucide-react';
 import Odontograma from './Odontograma';
 import ModalNovaEvolucao from './ModalNovaEvolucao';
@@ -21,6 +21,7 @@ export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamen
   const [isTirarFotoOpen, setIsTirarFotoOpen] = useState(false);
   const [selectedFotoLightbox, setSelectedFotoLightbox] = useState(null);
   const [filtroCategoriaFoto, setFiltroCategoriaFoto] = useState('todas');
+  const [showHistoricoDentistas, setShowHistoricoDentistas] = useState(false);
 
   const fetchPaciente = async () => {
     try {
@@ -294,6 +295,101 @@ export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamen
             </div>
           </div>
         )}
+
+        {/* Dentista Responsável Atual & Histórico de Vínculos */}
+        <div className="mt-4 pt-4 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900">
+                <Stethoscope className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span className="text-slate-500 font-semibold">Dentista Responsável:</span>
+                {paciente.dentistaResponsavel ? (
+                  <strong className="text-sky-900">
+                    {paciente.dentistaResponsavel.dentista_nome}
+                    {paciente.dentistaResponsavel.dentista_cro ? ` (${paciente.dentistaResponsavel.dentista_cro})` : ''}
+                  </strong>
+                ) : (
+                  <span className="text-amber-700 font-bold">Não atribuído</span>
+                )}
+              </div>
+
+              {paciente.dentistaResponsavel?.data_inicio && (
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Vínculo desde <strong className="text-slate-700">{formatDateBR(paciente.dentistaResponsavel.data_inicio)}</strong>
+                </span>
+              )}
+
+              {(paciente.dentistasSecundarios || []).map((sec) => (
+                <span
+                  key={sec.id}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200"
+                >
+                  Secundário: {sec.dentista_nome}
+                </span>
+              ))}
+            </div>
+
+            {(paciente.historicoDentistas || []).length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowHistoricoDentistas(prev => !prev)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>
+                  {showHistoricoDentistas ? 'Ocultar' : 'Ver'} histórico de dentistas ({(paciente.historicoDentistas || []).length})
+                </span>
+              </button>
+            )}
+          </div>
+
+          {showHistoricoDentistas && (paciente.historicoDentistas || []).length > 0 && (
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {(paciente.historicoDentistas || []).map((h) => (
+                <div
+                  key={h.id}
+                  className={`p-3 rounded-xl border text-[11px] space-y-1 ${
+                    h.status === 'ativo'
+                      ? 'bg-emerald-50/50 border-emerald-200'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-slate-900">
+                      {h.dentista_nome} {h.dentista_cro ? `(${h.dentista_cro})` : ''}
+                    </strong>
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${
+                      h.status === 'ativo'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : h.status === 'transferido'
+                          ? 'bg-sky-100 text-sky-800'
+                          : 'bg-slate-200 text-slate-600'
+                    }`}>
+                      {h.tipo === 'responsavel' ? 'Resp.' : 'Sec.'} • {h.status}
+                    </span>
+                  </div>
+                  <div className="text-slate-500">
+                    Início: <strong>{formatDateBR(h.data_inicio)}</strong>
+                    {h.data_fim && <> • Fim: <strong>{formatDateBR(h.data_fim)}</strong></>}
+                  </div>
+                  {h.motivo && <div className="text-slate-600">Obs.: {h.motivo}</div>}
+                  {h.status === 'transferido' && h.transferido_para_dentista_nome && (
+                    <div className="text-sky-700 font-medium">
+                      Transferido para {h.transferido_para_dentista_nome} por {h.encerrado_por_nome}
+                      {h.motivo_encerramento ? ` (${h.motivo_encerramento})` : ''}
+                    </div>
+                  )}
+                  {h.status === 'removido' && (
+                    <div className="text-slate-500">
+                      Removido por {h.encerrado_por_nome}
+                      {h.motivo_encerramento ? ` (${h.motivo_encerramento})` : ''}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Tabs Bar */}

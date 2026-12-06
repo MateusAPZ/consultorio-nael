@@ -2,7 +2,7 @@ import React from 'react';
 import {
   Users, Calendar, DollarSign, AlertTriangle, CheckCircle2,
   Clock, ArrowRight, UserPlus, CalendarPlus, ShieldAlert,
-  MessageSquare, Sparkles, TrendingUp, HeartPulse
+  MessageSquare, Sparkles, TrendingUp, HeartPulse, Stethoscope
 } from 'lucide-react';
 import { formatCurrency, formatDateBR, getWhatsAppLink } from '../utils/formatters';
 
@@ -108,17 +108,37 @@ export default function DashboardView({
               </>
             )}
             {canFinance && (
-              <button
-                onClick={onOpenNovoPagamento}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all active:scale-95 cursor-pointer ${
-                  isOnlyFinance
-                    ? 'bg-white text-emerald-800 hover:bg-emerald-50 shadow-md'
-                    : 'bg-emerald-600/80 hover:bg-emerald-600 border border-white/20 text-white backdrop-blur-md'
-                }`}
-              >
-                <DollarSign className="w-4 h-4" />
-                <span>Novo Lançamento</span>
-              </button>
+              <>
+                <button
+                  onClick={onOpenNovoPagamento}
+                  className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all active:scale-95 cursor-pointer ${
+                    isOnlyFinance
+                      ? 'bg-white text-emerald-800 hover:bg-emerald-50 shadow-md'
+                      : 'bg-emerald-600/80 hover:bg-emerald-600 border border-white/20 text-white backdrop-blur-md'
+                  }`}
+                >
+                  <DollarSign className="w-4 h-4" />
+                  <span>Novo Lançamento</span>
+                </button>
+                {isOnlyFinance && (
+                  <>
+                    <button
+                      onClick={() => onNavigate('admin-dentistas')}
+                      className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600/60 hover:bg-emerald-600 border border-white/20 text-white font-semibold text-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer"
+                    >
+                      <Stethoscope className="w-4 h-4" />
+                      <span>Dentistas</span>
+                    </button>
+                    <button
+                      onClick={() => onNavigate('admin-pacientes')}
+                      className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600/60 hover:bg-teal-600 border border-white/20 text-white font-semibold text-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer"
+                    >
+                      <Users className="w-4 h-4" />
+                      <span>Vincular Pacientes</span>
+                    </button>
+                  </>
+                )}
+              </>
             )}
           </div>
         </div>

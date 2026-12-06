@@ -153,6 +153,20 @@ export default function PacientesView({
                     )}
                   </div>
 
+                  {/* Dentista Responsável */}
+                  {paciente.dentistaResponsavel && (
+                    <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-sky-50/70 border border-sky-100 text-[11px] text-sky-900 flex items-center justify-between gap-2">
+                      <span>
+                        Dentista: <strong>{paciente.dentistaResponsavel.dentista_nome}</strong>
+                      </span>
+                      {paciente.dentistaResponsavel.dentista_cro && (
+                        <span className="text-[10px] text-sky-700 font-semibold">
+                          {paciente.dentistaResponsavel.dentista_cro}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* Anamnese alert snippet if any */}
                   {paciente.anamnese?.alergias && paciente.anamnese.alergias.toLowerCase() !== 'nenhuma' && (
                     <div className="mt-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-semibold flex items-center gap-1.5">
