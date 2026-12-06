@@ -2200,8 +2200,7 @@ class Database {
       quantidadePagos: canFinance ? pagamentos.filter(p => p.status === 'pago').length : 0,
       proximosAgendamentos,
       inadimplentes: canFinance ? Object.values(inadimplentesMap) : [],
-      hoje: today,
-      cloudStatus: this.isCloud ? `Nuvem (${this.cloudType})` : 'Local (db.json)'
+      hoje: today
     };
   }
 

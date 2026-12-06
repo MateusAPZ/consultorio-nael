@@ -418,24 +418,16 @@ export default function App() {
 
         {/* User / Clinic info & Backup at bottom */}
         <div className="p-4 border-t border-slate-800 space-y-3">
-          <div className="flex items-center justify-between px-2 gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-sky-400 flex items-center justify-center font-bold text-xs shrink-0">
-                {getInitials(user.nome)}
-              </div>
-              <div className="text-xs min-w-0">
-                <p className="font-bold text-slate-200 truncate">{user.nome}</p>
-                <p className="text-[10px] text-slate-500 truncate">
-                  {user.registro || user.cargo || `@${user.usuario}`}
-                </p>
-              </div>
+          <div className="flex items-center gap-2.5 px-2">
+            <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-sky-400 flex items-center justify-center font-bold text-xs shrink-0">
+              {getInitials(user.nome)}
             </div>
-
-            {stats?.cloudStatus && (
-              <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-800/60 shrink-0" title="Banco de dados ativo">
-                {stats.cloudStatus}
-              </span>
-            )}
+            <div className="text-xs min-w-0 flex-1">
+              <p className="font-bold text-slate-200 truncate">{user.nome}</p>
+              <p className="text-[10px] text-slate-500 truncate">
+                {user.registro || user.cargo || `@${user.usuario}`}
+              </p>
+            </div>
           </div>
 
           {hasAdmin && (
