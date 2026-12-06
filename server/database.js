@@ -151,6 +151,8 @@ class Database {
 
   ensureDefaultUsers() {
     if (!this.memoryData) return;
+    let changed = false;
+
     if (!Array.isArray(this.memoryData.usuarios) || this.memoryData.usuarios.length === 0) {
       this.memoryData.usuarios = [
         {
@@ -165,6 +167,52 @@ class Database {
           criadoEm: getTodayString()
         }
       ];
+      changed = true;
+    }
+
+    // Seed one-time test accounts (Saúde & Financeiro) so they can be tested immediately.
+    // Once seeded, if the admin deletes or disables them in "Usuários & Acessos", they will NOT be recreated.
+    if (!this.memoryData.testUsersSeeded) {
+      const hasSaude = this.memoryData.usuarios.some(
+        u => (u.usuario || '').trim().toLowerCase() === 'saude'
+      );
+      const hasFinanceiro = this.memoryData.usuarios.some(
+        u => (u.usuario || '').trim().toLowerCase() === 'financeiro'
+      );
+
+      if (!hasSaude) {
+        this.memoryData.usuarios.push({
+          id: 'usr_test_saude',
+          nome: 'Dra. Ana (Teste Saúde)',
+          usuario: 'saude',
+          senhaHash: hashPassword('123456'),
+          registro: 'CRO-TESTE',
+          cargo: 'Cirurgiã-Dentista (Teste)',
+          nivelAcesso: ACCESS_LEVELS.SAUDE,
+          ativo: true,
+          criadoEm: getTodayString()
+        });
+      }
+
+      if (!hasFinanceiro) {
+        this.memoryData.usuarios.push({
+          id: 'usr_test_financeiro',
+          nome: 'Carlos (Teste Financeiro)',
+          usuario: 'financeiro',
+          senhaHash: hashPassword('123456'),
+          registro: '',
+          cargo: 'Gestão Financeira (Teste)',
+          nivelAcesso: ACCESS_LEVELS.FINANCEIRO,
+          ativo: true,
+          criadoEm: getTodayString()
+        });
+      }
+
+      this.memoryData.testUsersSeeded = true;
+      changed = true;
+    }
+
+    if (changed) {
       this.saveData(this.memoryData);
     }
   }
