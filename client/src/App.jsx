@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Calendar, Users, DollarSign, LayoutDashboard, 
-  Plus, AlertTriangle, ShieldCheck, HeartPulse, Sparkles,
-  Menu, X, CheckCircle2, ChevronRight, Phone, LogOut
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Calendar, Users, DollarSign, LayoutDashboard,
+  ShieldCheck, HeartPulse, Crown,
+  Menu, X, LogOut
 } from 'lucide-react';
 import LoginPage from './components/LoginPage';
 import DashboardView from './components/DashboardView';
@@ -10,10 +10,25 @@ import AgendaView from './components/AgendaView';
 import PacientesView from './components/PacientesView';
 import ProntuarioView from './components/ProntuarioView';
 import FinanceiroView from './components/FinanceiroView';
+import UsuariosView from './components/UsuariosView';
 import ModalNovoPaciente from './components/ModalNovoPaciente';
 import ModalNovoAgendamento from './components/ModalNovoAgendamento';
 import ModalNovoPagamento from './components/ModalNovoPagamento';
-import { api } from './services/api';
+import { api, setUnauthorizedHandler } from './services/api';
+import {
+  ACCESS_LEVEL_META,
+  getAccessLevel,
+  canAccessHealth,
+  canAccessFinance,
+  isAdmin,
+  getInitials
+} from './utils/access';
+
+const LEVEL_ICONS = {
+  completo: Crown,
+  saude: HeartPulse,
+  financeiro: DollarSign
+};
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -39,19 +54,39 @@ export default function App() {
   const [isNovoPagamentoOpen, setIsNovoPagamentoOpen] = useState(false);
   const [defaultPacienteId, setDefaultPacienteId] = useState('');
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     localStorage.removeItem('drnael_auth_token');
     localStorage.removeItem('drnael_auth_user');
     setUser(null);
-  };
+    setStats(null);
+    setPacientes([]);
+    setSelectedPacienteId(null);
+    setCurrentView('dashboard');
+  }, []);
 
-  const loadInitialData = async () => {
+  useEffect(() => {
+    setUnauthorizedHandler(handleLogout);
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
+
+  const loadInitialData = useCallback(async () => {
     try {
       setLoading(true);
-      const [dashData, pacList] = await Promise.all([
+      const [meRes, dashData, pacList] = await Promise.all([
+        api.getMe(),
         api.getDashboard(),
         api.getPacientes()
       ]);
+
+      if (meRes?.user) {
+        localStorage.setItem('drnael_auth_user', JSON.stringify(meRes.user));
+        setUser(prev => {
+          const prevStr = JSON.stringify(prev);
+          const nextStr = JSON.stringify(meRes.user);
+          return prevStr === nextStr ? prev : meRes.user;
+        });
+      }
+
       setStats(dashData);
       setPacientes(pacList);
     } catch (err) {
@@ -59,29 +94,64 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (user) {
+    if (user?.id) {
       loadInitialData();
     }
-  }, [user]);
+  }, [user?.id, user?.nivelAcesso, loadInitialData]);
+
+  // Enforce allowed view whenever access level changes
+  const hasHealth = canAccessHealth(user);
+  const hasFinance = canAccessFinance(user);
+  const hasAdmin = isAdmin(user);
+
+  const isViewAllowed = useCallback((view) => {
+    if (view === 'dashboard') return true;
+    if (view === 'agenda' || view === 'pacientes' || view === 'prontuario') return hasHealth;
+    if (view === 'financeiro') return hasFinance;
+    if (view === 'usuarios') return hasAdmin;
+    return false;
+  }, [hasHealth, hasFinance, hasAdmin]);
+
+  useEffect(() => {
+    if (user && !isViewAllowed(currentView)) {
+      setCurrentView('dashboard');
+    }
+  }, [user, currentView, isViewAllowed]);
 
   if (!user) {
-    return <LoginPage onLoginSuccess={(loggedUser) => setUser(loggedUser)} />;
+    return (
+      <LoginPage
+        onLoginSuccess={(loggedUser) => {
+          setCurrentView('dashboard');
+          setUser(loggedUser);
+        }}
+      />
+    );
   }
 
+  const navigateTo = (view) => {
+    if (!isViewAllowed(view)) return;
+    setCurrentView(view);
+    setMobileMenuOpen(false);
+  };
+
   const handleSelectPaciente = (pacienteId) => {
+    if (!hasHealth) return;
     setSelectedPacienteId(pacienteId);
     setCurrentView('prontuario');
   };
 
   const handleOpenAgendamento = (pacienteId = '') => {
+    if (!hasHealth) return;
     setDefaultPacienteId(pacienteId);
     setIsNovoAgendamentoOpen(true);
   };
 
   const handleOpenPagamento = (pacienteId = '') => {
+    if (!hasFinance) return;
     setDefaultPacienteId(pacienteId);
     setIsNovoPagamentoOpen(true);
   };
@@ -118,6 +188,15 @@ export default function App() {
     }
   };
 
+  const handleCurrentUserUpdated = (updatedUser) => {
+    localStorage.setItem('drnael_auth_user', JSON.stringify(updatedUser));
+    setUser(updatedUser);
+  };
+
+  const accessLevel = getAccessLevel(user);
+  const accessMeta = ACCESS_LEVEL_META[accessLevel] || ACCESS_LEVEL_META.completo;
+  const AccessIcon = LEVEL_ICONS[accessLevel] || Crown;
+
   const totalAtrasadosCount = stats?.quantidadeAtrasados || 0;
   const agendamentosHojeCount = stats?.agendamentosHojeTotal || 0;
 
@@ -127,7 +206,7 @@ export default function App() {
       <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-white flex flex-col justify-between transition-transform duration-300 md:translate-x-0 ${
         mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
-        <div>
+        <div className="overflow-y-auto">
           {/* Logo & Brand */}
           <div className="p-6 border-b border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -146,7 +225,7 @@ export default function App() {
               </div>
             </div>
 
-            <button 
+            <button
               onClick={() => setMobileMenuOpen(false)}
               className="md:hidden text-slate-400 hover:text-white p-1"
             >
@@ -154,11 +233,22 @@ export default function App() {
             </button>
           </div>
 
+          {/* Active Access Level Indicator */}
+          <div className="px-4 pt-4">
+            <div className={`flex items-center justify-between px-3 py-2 rounded-xl border text-[11px] font-bold ${accessMeta.badgeClass}`}>
+              <div className="flex items-center gap-2">
+                <AccessIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{accessMeta.label}</span>
+              </div>
+              <span className={`w-2 h-2 rounded-full ${accessMeta.dotClass}`} />
+            </div>
+          </div>
+
           {/* Nav Items */}
           <nav className="p-4 space-y-1.5">
             <button
-              onClick={() => { setCurrentView('dashboard'); setMobileMenuOpen(false); }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+              onClick={() => navigateTo('dashboard')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 currentView === 'dashboard'
                   ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
@@ -166,95 +256,146 @@ export default function App() {
             >
               <div className="flex items-center gap-3">
                 <LayoutDashboard className="w-4 h-4" />
-                <span>Painel Geral</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => { setCurrentView('agenda'); setMobileMenuOpen(false); }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                currentView === 'agenda'
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Calendar className="w-4 h-4" />
-                <span>Agenda de Consultas</span>
-              </div>
-              {agendamentosHojeCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/30 text-sky-300">
-                  {agendamentosHojeCount} hoje
+                <span>
+                  {hasHealth && hasFinance
+                    ? 'Painel Geral'
+                    : hasHealth
+                      ? 'Painel Clínico'
+                      : 'Painel Financeiro'}
                 </span>
-              )}
+              </div>
             </button>
 
-            <button
-              onClick={() => { setCurrentView('pacientes'); setMobileMenuOpen(false); }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                currentView === 'pacientes' || currentView === 'prontuario'
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Users className="w-4 h-4" />
-                <span>Pacientes & Prontuários</span>
-              </div>
-              <span className="text-[10px] font-semibold text-slate-500">
-                {pacientes.length}
-              </span>
-            </button>
+            {/* Módulo Saúde / Clínico */}
+            {hasHealth && (
+              <>
+                <div className="pt-3 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Área da Saúde
+                </div>
 
-            <button
-              onClick={() => { setCurrentView('financeiro'); setMobileMenuOpen(false); }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                currentView === 'financeiro'
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <DollarSign className="w-4 h-4" />
-                <span>Financeiro / Pagamentos</span>
-              </div>
-              {totalAtrasadosCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500 text-white animate-pulse">
-                  {totalAtrasadosCount} atrasados
-                </span>
-              )}
-            </button>
+                <button
+                  onClick={() => navigateTo('agenda')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'agenda'
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Calendar className="w-4 h-4" />
+                    <span>Agenda de Consultas</span>
+                  </div>
+                  {agendamentosHojeCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/30 text-sky-300">
+                      {agendamentosHojeCount} hoje
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => navigateTo('pacientes')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'pacientes' || currentView === 'prontuario'
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Users className="w-4 h-4" />
+                    <span>Pacientes & Prontuários</span>
+                  </div>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    {pacientes.length}
+                  </span>
+                </button>
+              </>
+            )}
+
+            {/* Módulo Financeiro */}
+            {hasFinance && (
+              <>
+                <div className="pt-3 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Área Financeira
+                </div>
+
+                <button
+                  onClick={() => navigateTo('financeiro')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'financeiro'
+                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <DollarSign className="w-4 h-4" />
+                    <span>Financeiro / Pagamentos</span>
+                  </div>
+                  {totalAtrasadosCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500 text-white animate-pulse">
+                      {totalAtrasadosCount} atrasados
+                    </span>
+                  )}
+                </button>
+              </>
+            )}
+
+            {/* Administração (Exclusivo Completo) */}
+            {hasAdmin && (
+              <>
+                <div className="pt-3 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Administração
+                </div>
+
+                <button
+                  onClick={() => navigateTo('usuarios')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'usuarios'
+                      ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Usuários & Acessos</span>
+                  </div>
+                </button>
+              </>
+            )}
           </nav>
         </div>
 
         {/* User / Clinic info & Backup at bottom */}
         <div className="p-4 border-t border-slate-800 space-y-3">
-          <div className="flex items-center justify-between px-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-sky-400 flex items-center justify-center font-bold text-xs">
-                DN
+          <div className="flex items-center justify-between px-2 gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-sky-400 flex items-center justify-center font-bold text-xs shrink-0">
+                {getInitials(user.nome)}
               </div>
-              <div className="text-xs">
-                <p className="font-bold text-slate-200">Dr. Nael Santos</p>
-                <p className="text-[10px] text-slate-500">CRO-SP 104.921</p>
+              <div className="text-xs min-w-0">
+                <p className="font-bold text-slate-200 truncate">{user.nome}</p>
+                <p className="text-[10px] text-slate-500 truncate">
+                  {user.registro || user.cargo || `@${user.usuario}`}
+                </p>
               </div>
             </div>
 
             {stats?.cloudStatus && (
-              <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-800/60" title="Banco de dados ativo">
+              <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-800/60 shrink-0" title="Banco de dados ativo">
                 {stats.cloudStatus}
               </span>
             )}
           </div>
 
-          <a
-            href="/api/backup"
-            download
-            className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700/60 transition-colors"
-            title="Baixar cópia de segurança de todos os dados"
-          >
-            <span>💾 Fazer Backup (Download)</span>
-          </a>
+          {hasAdmin && (
+            <a
+              href={api.getBackupDownloadUrl()}
+              download
+              className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700/60 transition-colors"
+              title="Baixar cópia de segurança de todos os dados"
+            >
+              <span>💾 Fazer Backup (Download)</span>
+            </a>
+          )}
 
           <button
             type="button"
@@ -273,22 +414,34 @@ export default function App() {
         {/* Mobile Header */}
         <header className="md:hidden bg-slate-900 text-white p-4 flex items-center justify-between sticky top-0 z-30 shadow-md">
           <div className="flex items-center gap-2">
-            <button 
+            <button
               onClick={() => setMobileMenuOpen(true)}
               className="p-1 rounded-lg text-slate-300 hover:text-white"
             >
               <Menu className="w-6 h-6" />
             </button>
-            <span className="font-bold text-sm">Dr. Nael Odontologia</span>
+            <div>
+              <span className="font-bold text-sm block leading-tight">Dr. Nael Odontologia</span>
+              <span className="text-[10px] text-sky-400 font-semibold">{accessMeta.label}</span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsNovoAgendamentoOpen(true)}
-              className="p-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold"
-            >
-              + Consulta
-            </button>
+            {hasHealth ? (
+              <button
+                onClick={() => handleOpenAgendamento()}
+                className="p-1.5 px-2.5 rounded-lg bg-sky-600 text-white text-xs font-bold"
+              >
+                + Consulta
+              </button>
+            ) : (
+              <button
+                onClick={() => handleOpenPagamento()}
+                className="p-1.5 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+              >
+                + Cobrança
+              </button>
+            )}
             <button
               onClick={handleLogout}
               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 transition-colors"
@@ -304,14 +457,17 @@ export default function App() {
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24">
               <div className="w-12 h-12 border-4 border-sky-200 border-t-sky-600 rounded-full animate-spin mb-4" />
-              <p className="text-sm font-semibold text-slate-600">Carregando sistema clínico...</p>
+              <p className="text-sm font-semibold text-slate-600">Carregando sistema...</p>
             </div>
           ) : (
             <>
               {currentView === 'dashboard' && (
                 <DashboardView
                   stats={stats}
-                  onNavigate={setCurrentView}
+                  user={user}
+                  canHealth={hasHealth}
+                  canFinance={hasFinance}
+                  onNavigate={navigateTo}
                   onSelectPaciente={handleSelectPaciente}
                   onOpenNovoPaciente={() => setIsNovoPacienteOpen(true)}
                   onOpenNovoAgendamento={() => handleOpenAgendamento()}
@@ -319,16 +475,18 @@ export default function App() {
                 />
               )}
 
-              {currentView === 'agenda' && (
+              {currentView === 'agenda' && hasHealth && (
                 <AgendaView
+                  canFinance={hasFinance}
                   onSelectPaciente={handleSelectPaciente}
                   onOpenNovoAgendamento={() => handleOpenAgendamento()}
                 />
               )}
 
-              {currentView === 'pacientes' && (
+              {currentView === 'pacientes' && hasHealth && (
                 <PacientesView
                   pacientes={pacientes}
+                  canFinance={hasFinance}
                   onSelectPaciente={handleSelectPaciente}
                   onOpenNovoPaciente={() => setIsNovoPacienteOpen(true)}
                   onOpenNovoAgendamento={handleOpenAgendamento}
@@ -336,19 +494,28 @@ export default function App() {
                 />
               )}
 
-              {currentView === 'prontuario' && (
+              {currentView === 'prontuario' && hasHealth && (
                 <ProntuarioView
                   pacienteId={selectedPacienteId}
-                  onBack={() => setCurrentView('pacientes')}
+                  canFinance={hasFinance}
+                  onBack={() => navigateTo('pacientes')}
                   onOpenNovoAgendamento={handleOpenAgendamento}
                   onDeletePaciente={handleDeletePaciente}
                 />
               )}
 
-              {currentView === 'financeiro' && (
+              {currentView === 'financeiro' && hasFinance && (
                 <FinanceiroView
+                  canHealth={hasHealth}
                   onSelectPaciente={handleSelectPaciente}
                   onOpenNovoPagamento={() => handleOpenPagamento()}
+                />
+              )}
+
+              {currentView === 'usuarios' && hasAdmin && (
+                <UsuariosView
+                  currentUser={user}
+                  onCurrentUserUpdated={handleCurrentUserUpdated}
                 />
               )}
             </>
@@ -357,7 +524,7 @@ export default function App() {
       </div>
 
       {/* Modais Globais */}
-      {isNovoPacienteOpen && (
+      {hasHealth && isNovoPacienteOpen && (
         <ModalNovoPaciente
           isOpen={isNovoPacienteOpen}
           onClose={() => setIsNovoPacienteOpen(false)}
@@ -365,17 +532,18 @@ export default function App() {
         />
       )}
 
-      {isNovoAgendamentoOpen && (
+      {hasHealth && isNovoAgendamentoOpen && (
         <ModalNovoAgendamento
           isOpen={isNovoAgendamentoOpen}
           onClose={() => setIsNovoAgendamentoOpen(false)}
           pacientes={pacientes}
           defaultPacienteId={defaultPacienteId}
+          canFinance={hasFinance}
           onCreated={handleCreatedAgendamento}
         />
       )}
 
-      {isNovoPagamentoOpen && (
+      {hasFinance && isNovoPagamentoOpen && (
         <ModalNovoPagamento
           isOpen={isNovoPagamentoOpen}
           onClose={() => setIsNovoPagamentoOpen(false)}

@@ -10,7 +10,8 @@ export default function PacientesView({
   onSelectPaciente, 
   onOpenNovoPaciente,
   onOpenNovoAgendamento,
-  onDeletePaciente
+  onDeletePaciente,
+  canFinance = true
 }) {
   const [busca, setBusca] = useState('');
 
@@ -35,7 +36,9 @@ export default function PacientesView({
             <span>Pacientes & Prontuários</span>
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gerencie o cadastro, histórico clínico, odontograma e débitos dos pacientes
+            {canFinance
+              ? 'Gerencie o cadastro, histórico clínico, odontograma e débitos dos pacientes'
+              : 'Gerencie o cadastro, anamnese, histórico clínico, fotos e odontograma dos pacientes'}
           </p>
         </div>
 
@@ -119,17 +122,19 @@ export default function PacientesView({
                       </div>
                     </div>
 
-                    {/* Financial Badge */}
-                    {temAtraso ? (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1 shrink-0">
-                        <AlertTriangle className="w-3 h-3 text-rose-600" />
-                        <span>Atrasado: {formatCurrency(totalAtrasado)}</span>
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1 shrink-0">
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>Em dia</span>
-                      </span>
+                    {/* Financial Badge (apenas para perfis com acesso financeiro) */}
+                    {canFinance && (
+                      temAtraso ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1 shrink-0">
+                          <AlertTriangle className="w-3 h-3 text-rose-600" />
+                          <span>Atrasado: {formatCurrency(totalAtrasado)}</span>
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1 shrink-0">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Em dia</span>
+                        </span>
+                      )
                     )}
                   </div>
 

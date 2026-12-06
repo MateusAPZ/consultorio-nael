@@ -14,7 +14,7 @@ const PROCEDIMENTOS_RAPIDOS = [
   'Instalação de Implante'
 ];
 
-export default function ModalNovoAgendamento({ isOpen, onClose, pacientes = [], onCreated, defaultPacienteId = '' }) {
+export default function ModalNovoAgendamento({ isOpen, onClose, pacientes = [], onCreated, defaultPacienteId = '', canFinance = true }) {
   const [formData, setFormData] = useState({
     pacienteId: defaultPacienteId || (pacientes[0]?.id || ''),
     data: getTodayDateString(),
@@ -25,7 +25,7 @@ export default function ModalNovoAgendamento({ isOpen, onClose, pacientes = [], 
     status: 'agendado',
     valorEstimado: '',
     observacoes: '',
-    gerarCobranca: true,
+    gerarCobranca: canFinance,
     jaPago: false,
     formaPagamento: 'pix'
   });
@@ -210,7 +210,8 @@ export default function ModalNovoAgendamento({ isOpen, onClose, pacientes = [], 
             </div>
           </div>
 
-          {/* Integração Financeira */}
+          {/* Integração Financeira (apenas se tiver permissão financeira) */}
+          {canFinance && (
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-2 cursor-pointer">
@@ -294,6 +295,7 @@ export default function ModalNovoAgendamento({ isOpen, onClose, pacientes = [], 
               </div>
             )}
           </div>
+          )}
 
           {/* Observações */}
           <div>

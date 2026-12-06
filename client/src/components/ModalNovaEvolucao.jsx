@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, FileText, Sparkles, DollarSign, Calendar, Check } from 'lucide-react';
 import { getTodayDateString } from '../utils/formatters';
 
-export default function ModalNovaEvolucao({ isOpen, onClose, paciente, onCreated }) {
+export default function ModalNovaEvolucao({ isOpen, onClose, paciente, onCreated, canFinance = true }) {
   const [formData, setFormData] = useState({
     data: getTodayDateString(),
     hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
@@ -145,7 +145,7 @@ export default function ModalNovaEvolucao({ isOpen, onClose, paciente, onCreated
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className={`grid grid-cols-1 ${canFinance ? 'sm:grid-cols-2' : ''} gap-3`}>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Dentista Responsável
@@ -158,23 +158,25 @@ export default function ModalNovaEvolucao({ isOpen, onClose, paciente, onCreated
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Valor do Procedimento (R$)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                placeholder="0.00"
-                value={formData.valor}
-                onChange={(e) => setFormData({ ...formData, valor: e.target.value })}
-                className="w-full text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
+            {canFinance && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Valor do Procedimento (R$)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={formData.valor}
+                  onChange={(e) => setFormData({ ...formData, valor: e.target.value })}
+                  className="w-full text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
+            )}
           </div>
 
           {/* Gerar Cobrança */}
-          {Number(formData.valor) > 0 && (
+          {canFinance && Number(formData.valor) > 0 && (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input

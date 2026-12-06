@@ -2,6 +2,15 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { initialData } from './seedData.js';
+import {
+  ACCESS_LEVELS,
+  VALID_ACCESS_LEVELS,
+  hashPassword,
+  verifyPassword,
+  sanitizeUser,
+  hasHealthAccess,
+  hasFinanceAccess
+} from './auth.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -61,10 +70,12 @@ class Database {
         const doc = await storeCol.findOne({ _id: 'main_data' });
         if (doc && doc.data) {
           this.memoryData = doc.data;
+          this.ensureDefaultUsers();
           console.log('☁️ [DATABASE] Dados carregados do MongoDB Atlas com sucesso.');
         } else {
           console.log('☁️ [DATABASE] Inicializando dados padrão no MongoDB Atlas...');
           this.memoryData = JSON.parse(JSON.stringify(initialData));
+          this.ensureDefaultUsers();
           await storeCol.updateOne(
             { _id: 'main_data' },
             { $set: { data: this.memoryData, updatedAt: new Date() } },
@@ -102,10 +113,12 @@ class Database {
         const res = await this.pgPool.query(`SELECT data FROM clinica_store WHERE id = 'main_data'`);
         if (res.rows.length > 0 && res.rows[0].data) {
           this.memoryData = res.rows[0].data;
+          this.ensureDefaultUsers();
           console.log('☁️ [DATABASE] Dados carregados do PostgreSQL com sucesso.');
         } else {
           console.log('☁️ [DATABASE] Inicializando dados padrão no PostgreSQL...');
           this.memoryData = JSON.parse(JSON.stringify(initialData));
+          this.ensureDefaultUsers();
           await this.pgPool.query(
             `INSERT INTO clinica_store (id, data, updated_at) VALUES ('main_data', $1, NOW())
              ON CONFLICT (id) DO UPDATE SET data = $1, updated_at = NOW()`,
@@ -127,10 +140,32 @@ class Database {
     try {
       const content = fs.readFileSync(DB_FILE, 'utf-8');
       this.memoryData = JSON.parse(content);
+      this.ensureDefaultUsers();
       console.log('💾 [DATABASE] Rodando com armazenamento local (server/data/db.json).');
     } catch (e) {
       this.memoryData = JSON.parse(JSON.stringify(initialData));
+      this.ensureDefaultUsers();
       fs.writeFileSync(DB_FILE, JSON.stringify(this.memoryData, null, 2), 'utf-8');
+    }
+  }
+
+  ensureDefaultUsers() {
+    if (!this.memoryData) return;
+    if (!Array.isArray(this.memoryData.usuarios) || this.memoryData.usuarios.length === 0) {
+      this.memoryData.usuarios = [
+        {
+          id: 'usr_master_nael',
+          nome: 'Dr. Nael Santos',
+          usuario: 'Naelsrc',
+          senhaHash: hashPassword('33385458vr'),
+          registro: 'CRO-SP 104.921',
+          cargo: 'Administrador / Cirurgião-Dentista',
+          nivelAcesso: ACCESS_LEVELS.COMPLETO,
+          ativo: true,
+          criadoEm: getTodayString()
+        }
+      ];
+      this.saveData(this.memoryData);
     }
   }
 
@@ -145,6 +180,7 @@ class Database {
       } else {
         this.memoryData = JSON.parse(JSON.stringify(initialData));
       }
+      this.ensureDefaultUsers();
     }
     return this.memoryData;
   }
@@ -195,8 +231,168 @@ class Database {
     return item;
   }
 
+  // --- USUÁRIOS & NÍVEIS DE ACESSO ---
+  authenticateUser(username, password) {
+    const data = this.loadData();
+    const userTrim = (username || '').trim().toLowerCase();
+    const passTrim = (password || '').trim();
+    if (!userTrim || !passTrim) return { error: 'Usuário e senha são obrigatórios.' };
+
+    const found = (data.usuarios || []).find(
+      u => (u.usuario || '').trim().toLowerCase() === userTrim
+    );
+    if (!found) {
+      return { error: 'Usuário ou senha incorretos.' };
+    }
+    if (found.ativo === false) {
+      return { error: 'Este usuário está desativado. Contate o administrador.' };
+    }
+    if (!verifyPassword(passTrim, found.senhaHash)) {
+      return { error: 'Usuário ou senha incorretos.' };
+    }
+    return { user: sanitizeUser(found) };
+  }
+
+  getUsers() {
+    const data = this.loadData();
+    return (data.usuarios || []).map(sanitizeUser);
+  }
+
+  getUserById(id) {
+    const data = this.loadData();
+    const found = (data.usuarios || []).find(u => u.id === id);
+    return found ? sanitizeUser(found) : null;
+  }
+
+  createUser(userData) {
+    const data = this.loadData();
+    if (!Array.isArray(data.usuarios)) data.usuarios = [];
+
+    const nome = (userData.nome || '').trim();
+    const usuario = (userData.usuario || '').trim();
+    const senha = (userData.senha || '').trim();
+    const nivelAcesso = userData.nivelAcesso;
+
+    if (!nome) throw new Error('Informe o nome completo do usuário.');
+    if (!usuario || usuario.length < 3) throw new Error('O login do usuário deve ter ao menos 3 caracteres.');
+    if (!senha || senha.length < 4) throw new Error('A senha deve ter ao menos 4 caracteres.');
+    if (!VALID_ACCESS_LEVELS.includes(nivelAcesso)) {
+      throw new Error('Nível de acesso inválido. Escolha: Completo, Saúde ou Financeiro.');
+    }
+
+    const exists = data.usuarios.some(
+      u => (u.usuario || '').trim().toLowerCase() === usuario.toLowerCase()
+    );
+    if (exists) {
+      throw new Error('Já existe um usuário cadastrado com esse login.');
+    }
+
+    const newUser = {
+      id: 'usr_' + Date.now(),
+      nome,
+      usuario,
+      senhaHash: hashPassword(senha),
+      registro: (userData.registro || '').trim(),
+      cargo: (userData.cargo || '').trim(),
+      nivelAcesso,
+      ativo: userData.ativo !== false,
+      criadoEm: getTodayString()
+    };
+
+    data.usuarios.push(newUser);
+    this.saveData(data);
+    return sanitizeUser(newUser);
+  }
+
+  updateUser(id, updates) {
+    const data = this.loadData();
+    if (!Array.isArray(data.usuarios)) return null;
+    const index = data.usuarios.findIndex(u => u.id === id);
+    if (index === -1) return null;
+
+    const current = data.usuarios[index];
+    const nextNivel = updates.nivelAcesso !== undefined ? updates.nivelAcesso : current.nivelAcesso;
+    const nextAtivo = updates.ativo !== undefined ? Boolean(updates.ativo) : (current.ativo !== false);
+
+    if (!VALID_ACCESS_LEVELS.includes(nextNivel)) {
+      throw new Error('Nível de acesso inválido.');
+    }
+
+    // Protect last active admin
+    const isCurrentlyActiveAdmin =
+      current.nivelAcesso === ACCESS_LEVELS.COMPLETO && current.ativo !== false;
+    const willRemainActiveAdmin =
+      nextNivel === ACCESS_LEVELS.COMPLETO && nextAtivo;
+
+    if (isCurrentlyActiveAdmin && !willRemainActiveAdmin) {
+      const otherActiveAdmins = data.usuarios.filter(
+        u => u.id !== id && u.nivelAcesso === ACCESS_LEVELS.COMPLETO && u.ativo !== false
+      );
+      if (otherActiveAdmins.length === 0) {
+        throw new Error('Não é possível remover ou desativar o único administrador com acesso completo.');
+      }
+    }
+
+    if (updates.usuario !== undefined) {
+      const nextUsuario = (updates.usuario || '').trim();
+      if (!nextUsuario || nextUsuario.length < 3) {
+        throw new Error('O login do usuário deve ter ao menos 3 caracteres.');
+      }
+      const duplicate = data.usuarios.some(
+        u => u.id !== id && (u.usuario || '').trim().toLowerCase() === nextUsuario.toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error('Já existe outro usuário com esse login.');
+      }
+      current.usuario = nextUsuario;
+    }
+
+    if (updates.nome !== undefined) {
+      const nextNome = (updates.nome || '').trim();
+      if (!nextNome) throw new Error('O nome não pode ficar vazio.');
+      current.nome = nextNome;
+    }
+
+    if (updates.registro !== undefined) current.registro = (updates.registro || '').trim();
+    if (updates.cargo !== undefined) current.cargo = (updates.cargo || '').trim();
+    current.nivelAcesso = nextNivel;
+    current.ativo = nextAtivo;
+
+    if (updates.senha && String(updates.senha).trim().length > 0) {
+      const novaSenha = String(updates.senha).trim();
+      if (novaSenha.length < 4) {
+        throw new Error('A nova senha deve ter ao menos 4 caracteres.');
+      }
+      current.senhaHash = hashPassword(novaSenha);
+    }
+
+    data.usuarios[index] = current;
+    this.saveData(data);
+    return sanitizeUser(current);
+  }
+
+  deleteUser(id) {
+    const data = this.loadData();
+    if (!Array.isArray(data.usuarios)) return false;
+    const target = data.usuarios.find(u => u.id === id);
+    if (!target) return false;
+
+    if (target.nivelAcesso === ACCESS_LEVELS.COMPLETO && target.ativo !== false) {
+      const otherActiveAdmins = data.usuarios.filter(
+        u => u.id !== id && u.nivelAcesso === ACCESS_LEVELS.COMPLETO && u.ativo !== false
+      );
+      if (otherActiveAdmins.length === 0) {
+        throw new Error('Não é possível excluir o único administrador com acesso completo.');
+      }
+    }
+
+    data.usuarios = data.usuarios.filter(u => u.id !== id);
+    this.saveData(data);
+    return true;
+  }
+
   // --- PACIENTES ---
-  getPacientes(query = '') {
+  getPacientes(query = '', accessLevel = ACCESS_LEVELS.COMPLETO) {
     const data = this.loadData();
     let pacientes = data.pacientes || [];
     
@@ -210,56 +406,87 @@ class Database {
       );
     }
 
-    const agendamentos = data.agendamentos || [];
-    const pagamentos = (data.pagamentos || []).map(p => this.enrichPayment(p));
+    const canHealth = hasHealthAccess(accessLevel);
+    const canFinance = hasFinanceAccess(accessLevel);
+
+    const agendamentos = canHealth ? (data.agendamentos || []) : [];
+    const pagamentos = canFinance ? (data.pagamentos || []).map(p => this.enrichPayment(p)) : [];
 
     return pacientes.map(paciente => {
-      const pacAgendamentos = agendamentos.filter(a => a.pacienteId === paciente.id);
-      const pacPagamentos = pagamentos.filter(p => p.pacienteId === paciente.id);
-      
-      const temAtraso = pacPagamentos.some(p => p.status === 'atrasado');
-      const totalAtrasado = pacPagamentos
-        .filter(p => p.status === 'atrasado')
-        .reduce((sum, p) => sum + Number(p.valor || 0), 0);
-      const totalPendente = pacPagamentos
-        .filter(p => p.status === 'pendente')
-        .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+      const pacAgendamentos = canHealth
+        ? agendamentos.filter(a => a.pacienteId === paciente.id)
+        : [];
+      const pacPagamentos = canFinance
+        ? pagamentos.filter(p => p.pacienteId === paciente.id)
+        : [];
 
-      const today = getTodayString();
-      const proximos = pacAgendamentos
-        .filter(a => a.data >= today && a.status !== 'cancelado')
-        .sort((a, b) => (a.data + a.horaInicio).localeCompare(b.data + b.horaInicio));
+      const result = canHealth
+        ? { ...paciente }
+        : {
+            id: paciente.id,
+            nome: paciente.nome,
+            cpf: paciente.cpf || '',
+            telefone: paciente.telefone || '',
+            email: paciente.email || '',
+            convenio: paciente.convenio || 'Particular'
+          };
 
-      return {
-        ...paciente,
-        totalAgendamentos: pacAgendamentos.length,
-        proximoAgendamento: proximos[0] || null,
-        financeiro: {
+      if (canHealth) {
+        const today = getTodayString();
+        const proximos = pacAgendamentos
+          .filter(a => a.data >= today && a.status !== 'cancelado')
+          .sort((a, b) => (a.data + a.horaInicio).localeCompare(b.data + b.horaInicio));
+        result.totalAgendamentos = pacAgendamentos.length;
+        result.proximoAgendamento = proximos[0] || null;
+      }
+
+      if (canFinance) {
+        const temAtraso = pacPagamentos.some(p => p.status === 'atrasado');
+        const totalAtrasado = pacPagamentos
+          .filter(p => p.status === 'atrasado')
+          .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+        const totalPendente = pacPagamentos
+          .filter(p => p.status === 'pendente')
+          .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+
+        result.financeiro = {
           temAtraso,
           totalAtrasado,
           totalPendente,
           totalLancamentos: pacPagamentos.length
-        }
-      };
+        };
+      }
+
+      return result;
     });
   }
 
-  getPacienteById(id) {
+  getPacienteById(id, accessLevel = ACCESS_LEVELS.COMPLETO) {
     const data = this.loadData();
     const paciente = data.pacientes.find(p => p.id === id);
     if (!paciente) return null;
 
+    const canFinance = hasFinanceAccess(accessLevel);
+
     const agendamentos = (data.agendamentos || [])
       .filter(a => a.pacienteId === id)
-      .sort((a, b) => (b.data + b.horaInicio).localeCompare(a.data + a.horaInicio));
+      .sort((a, b) => (b.data + b.horaInicio).localeCompare(a.data + a.horaInicio))
+      .map(a => (canFinance ? a : { ...a, valorEstimado: 0 }));
 
-    const pagamentos = (data.pagamentos || [])
-      .filter(p => p.pacienteId === id)
-      .map(p => this.enrichPayment(p))
-      .sort((a, b) => b.dataVencimento.localeCompare(a.dataVencimento));
+    const pagamentos = canFinance
+      ? (data.pagamentos || [])
+          .filter(p => p.pacienteId === id)
+          .map(p => this.enrichPayment(p))
+          .sort((a, b) => b.dataVencimento.localeCompare(a.dataVencimento))
+      : [];
+
+    const evolucoes = canFinance
+      ? (paciente.evolucoes || [])
+      : (paciente.evolucoes || []).map(ev => ({ ...ev, valor: 0 }));
 
     return {
       ...paciente,
+      evolucoes,
       agendamentos,
       pagamentos
     };
@@ -344,12 +571,13 @@ class Database {
     return true;
   }
 
-  addEvolucao(pacienteId, evolucaoData) {
+  addEvolucao(pacienteId, evolucaoData, accessLevel = ACCESS_LEVELS.COMPLETO) {
     const data = this.loadData();
     const paciente = data.pacientes.find(p => p.id === pacienteId);
     if (!paciente) return null;
 
     if (!paciente.evolucoes) paciente.evolucoes = [];
+    const canFinance = hasFinanceAccess(accessLevel);
 
     const newEvolucao = {
       id: 'evo_' + Date.now(),
@@ -359,12 +587,12 @@ class Database {
       procedimento: evolucaoData.procedimento || '',
       descricao: evolucaoData.descricao || '',
       profissional: evolucaoData.profissional || 'Dr. Nael Santos',
-      valor: Number(evolucaoData.valor) || 0
+      valor: canFinance ? (Number(evolucaoData.valor) || 0) : 0
     };
 
     paciente.evolucoes.unshift(newEvolucao);
 
-    if (evolucaoData.gerarCobranca && newEvolucao.valor > 0) {
+    if (canFinance && evolucaoData.gerarCobranca && newEvolucao.valor > 0) {
       const newPagamento = {
         id: 'pag_' + Date.now(),
         pacienteId: paciente.id,
@@ -441,10 +669,11 @@ class Database {
   }
 
   // --- AGENDAMENTOS ---
-  getAgendamentos(filtros = {}) {
+  getAgendamentos(filtros = {}, accessLevel = ACCESS_LEVELS.COMPLETO) {
     const data = this.loadData();
     let lista = (data.agendamentos || []).map(a => ({ ...a }));
-    const pagamentos = (data.pagamentos || []).map(p => this.enrichPayment(p));
+    const canFinance = hasFinanceAccess(accessLevel);
+    const pagamentos = canFinance ? (data.pagamentos || []).map(p => this.enrichPayment(p)) : [];
 
     if (filtros.data) {
       lista = lista.filter(a => a.data === filtros.data);
@@ -459,6 +688,15 @@ class Database {
     lista.sort((a, b) => (a.data + a.horaInicio).localeCompare(b.data + b.horaInicio));
 
     return lista.map(agendamento => {
+      if (!canFinance) {
+        return {
+          ...agendamento,
+          valorEstimado: 0,
+          pagamentoVinculado: null,
+          pacienteFinanceiro: null
+        };
+      }
+
       const pacPagamentos = pagamentos.filter(p => p.pacienteId === agendamento.pacienteId);
       const temAtraso = pacPagamentos.some(p => p.status === 'atrasado');
       const totalAtrasado = pacPagamentos
@@ -480,10 +718,11 @@ class Database {
     });
   }
 
-  createAgendamento(agendamentoData) {
+  createAgendamento(agendamentoData, accessLevel = ACCESS_LEVELS.COMPLETO) {
     const data = this.loadData();
     const id = 'age_' + Date.now();
     const paciente = data.pacientes.find(p => p.id === agendamentoData.pacienteId);
+    const canFinance = hasFinanceAccess(accessLevel);
 
     const newAgendamento = {
       id,
@@ -497,12 +736,12 @@ class Database {
       dentista: agendamentoData.dentista || 'Dr. Nael Santos',
       status: agendamentoData.status || 'agendado',
       observacoes: agendamentoData.observacoes || '',
-      valorEstimado: Number(agendamentoData.valorEstimado) || 0
+      valorEstimado: canFinance ? (Number(agendamentoData.valorEstimado) || 0) : 0
     };
 
     data.agendamentos.push(newAgendamento);
 
-    if (agendamentoData.gerarCobranca && newAgendamento.valorEstimado > 0) {
+    if (canFinance && agendamentoData.gerarCobranca && newAgendamento.valorEstimado > 0) {
       const newPagamento = {
         id: 'pag_' + Date.now(),
         pacienteId: newAgendamento.pacienteId,
@@ -629,77 +868,101 @@ class Database {
   }
 
   // --- DASHBOARD STATS ---
-  getDashboardStats() {
+  getDashboardStats(accessLevel = ACCESS_LEVELS.COMPLETO) {
     const data = this.loadData();
     const today = getTodayString();
     const currentMonth = today.substring(0, 7);
 
-    const pagamentos = (data.pagamentos || []).map(p => this.enrichPayment(p));
-    const agendamentos = data.agendamentos || [];
+    const canHealth = hasHealthAccess(accessLevel);
+    const canFinance = hasFinanceAccess(accessLevel);
+
+    const pagamentos = canFinance ? (data.pagamentos || []).map(p => this.enrichPayment(p)) : [];
+    const agendamentos = canHealth ? (data.agendamentos || []) : [];
     const pacientes = data.pacientes || [];
 
-    const totalRecebidoMes = pagamentos
-      .filter(p => p.status === 'pago' && (p.dataPagamento || p.dataVencimento).startsWith(currentMonth))
-      .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+    const totalRecebidoMes = canFinance
+      ? pagamentos
+          .filter(p => p.status === 'pago' && (p.dataPagamento || p.dataVencimento).startsWith(currentMonth))
+          .reduce((sum, p) => sum + Number(p.valor || 0), 0)
+      : 0;
 
-    const totalAtrasado = pagamentos
-      .filter(p => p.status === 'atrasado')
-      .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+    const totalAtrasado = canFinance
+      ? pagamentos
+          .filter(p => p.status === 'atrasado')
+          .reduce((sum, p) => sum + Number(p.valor || 0), 0)
+      : 0;
 
-    const totalPendente = pagamentos
-      .filter(p => p.status === 'pendente')
-      .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+    const totalPendente = canFinance
+      ? pagamentos
+          .filter(p => p.status === 'pendente')
+          .reduce((sum, p) => sum + Number(p.valor || 0), 0)
+      : 0;
 
-    const totalGeralRecebido = pagamentos
-      .filter(p => p.status === 'pago')
-      .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+    const totalGeralRecebido = canFinance
+      ? pagamentos
+          .filter(p => p.status === 'pago')
+          .reduce((sum, p) => sum + Number(p.valor || 0), 0)
+      : 0;
 
-    const agendamentosHoje = agendamentos.filter(a => a.data === today);
+    const agendamentosHoje = canHealth ? agendamentos.filter(a => a.data === today) : [];
     const concluidosHoje = agendamentosHoje.filter(a => a.status === 'concluido').length;
     const confirmadosHoje = agendamentosHoje.filter(a => a.status === 'confirmado').length;
 
-    const proximosAgendamentos = agendamentos
-      .filter(a => a.data >= today && a.status !== 'cancelado')
-      .sort((a, b) => (a.data + a.horaInicio).localeCompare(b.data + b.horaInicio))
-      .slice(0, 6)
-      .map(ag => {
-        const pacPagamentos = pagamentos.filter(p => p.pacienteId === ag.pacienteId);
-        const temAtraso = pacPagamentos.some(p => p.status === 'atrasado');
-        const valorAtrasado = pacPagamentos
-          .filter(p => p.status === 'atrasado')
-          .reduce((sum, p) => sum + Number(p.valor || 0), 0);
+    const proximosAgendamentos = canHealth
+      ? agendamentos
+          .filter(a => a.data >= today && a.status !== 'cancelado')
+          .sort((a, b) => (a.data + a.horaInicio).localeCompare(b.data + b.horaInicio))
+          .slice(0, 6)
+          .map(ag => {
+            if (!canFinance) {
+              return {
+                ...ag,
+                valorEstimado: 0,
+                temAtraso: false,
+                valorAtrasado: 0
+              };
+            }
+            const pacPagamentos = pagamentos.filter(p => p.pacienteId === ag.pacienteId);
+            const temAtraso = pacPagamentos.some(p => p.status === 'atrasado');
+            const valorAtrasado = pacPagamentos
+              .filter(p => p.status === 'atrasado')
+              .reduce((sum, p) => sum + Number(p.valor || 0), 0);
 
-        return {
-          ...ag,
-          temAtraso,
-          valorAtrasado
-        };
-      });
+            return {
+              ...ag,
+              temAtraso,
+              valorAtrasado
+            };
+          })
+      : [];
 
     const inadimplentesMap = {};
-    pagamentos
-      .filter(p => p.status === 'atrasado')
-      .forEach(p => {
-        if (!inadimplentesMap[p.pacienteId]) {
-          inadimplentesMap[p.pacienteId] = {
-            pacienteId: p.pacienteId,
-            pacienteNome: p.pacienteNome,
-            totalAtrasado: 0,
-            quantidadeTitulos: 0,
-            maiorAtrasoDias: 0,
-            titulos: []
-          };
-        }
-        inadimplentesMap[p.pacienteId].totalAtrasado += Number(p.valor || 0);
-        inadimplentesMap[p.pacienteId].quantidadeTitulos += 1;
-        inadimplentesMap[p.pacienteId].maiorAtrasoDias = Math.max(
-          inadimplentesMap[p.pacienteId].maiorAtrasoDias,
-          p.diasAtraso || 0
-        );
-        inadimplentesMap[p.pacienteId].titulos.push(p);
-      });
+    if (canFinance) {
+      pagamentos
+        .filter(p => p.status === 'atrasado')
+        .forEach(p => {
+          if (!inadimplentesMap[p.pacienteId]) {
+            inadimplentesMap[p.pacienteId] = {
+              pacienteId: p.pacienteId,
+              pacienteNome: p.pacienteNome,
+              totalAtrasado: 0,
+              quantidadeTitulos: 0,
+              maiorAtrasoDias: 0,
+              titulos: []
+            };
+          }
+          inadimplentesMap[p.pacienteId].totalAtrasado += Number(p.valor || 0);
+          inadimplentesMap[p.pacienteId].quantidadeTitulos += 1;
+          inadimplentesMap[p.pacienteId].maiorAtrasoDias = Math.max(
+            inadimplentesMap[p.pacienteId].maiorAtrasoDias,
+            p.diasAtraso || 0
+          );
+          inadimplentesMap[p.pacienteId].titulos.push(p);
+        });
+    }
 
     return {
+      nivelAcesso: accessLevel,
       totalPacientes: pacientes.length,
       agendamentosHojeTotal: agendamentosHoje.length,
       concluidosHoje,
@@ -708,11 +971,11 @@ class Database {
       totalGeralRecebido,
       totalAtrasado,
       totalPendente,
-      quantidadeAtrasados: pagamentos.filter(p => p.status === 'atrasado').length,
-      quantidadePendentes: pagamentos.filter(p => p.status === 'pendente').length,
-      quantidadePagos: pagamentos.filter(p => p.status === 'pago').length,
+      quantidadeAtrasados: canFinance ? pagamentos.filter(p => p.status === 'atrasado').length : 0,
+      quantidadePendentes: canFinance ? pagamentos.filter(p => p.status === 'pendente').length : 0,
+      quantidadePagos: canFinance ? pagamentos.filter(p => p.status === 'pago').length : 0,
       proximosAgendamentos,
-      inadimplentes: Object.values(inadimplentesMap),
+      inadimplentes: canFinance ? Object.values(inadimplentesMap) : [],
       hoje: today,
       cloudStatus: this.isCloud ? `Nuvem (${this.cloudType})` : 'Local (db.json)'
     };

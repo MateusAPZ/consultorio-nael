@@ -12,7 +12,7 @@ import ModalTirarFoto from './ModalTirarFoto';
 import { formatCurrency, formatDateBR, calculateAge, getWhatsAppLink } from '../utils/formatters';
 import { api } from '../services/api';
 
-export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamento, onDeletePaciente }) {
+export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamento, onDeletePaciente, canFinance = true }) {
   const [paciente, setPaciente] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('odontograma'); // 'odontograma' | 'anamnese' | 'evolucoes' | 'fotos' | 'financeiro' | 'agendamentos'
@@ -205,7 +205,7 @@ export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamen
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800">
                   {paciente.convenio || 'Particular'}
                 </span>
-                {temAtraso && (
+                {canFinance && temAtraso && (
                   <span className="flex items-center gap-1 px-3 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200 animate-pulse">
                     <AlertTriangle className="w-3.5 h-3.5" />
                     <span>Possui débitos em atraso: {formatCurrency(totalAtrasado)}</span>
@@ -257,28 +257,30 @@ export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamen
               <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">Evoluções</span>
               <span className="text-lg font-bold text-slate-800">{(paciente.evolucoes || []).length}</span>
             </div>
-            <div className={`flex-1 lg:flex-initial p-3 rounded-xl border min-w-[140px] ${
-              temAtraso ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'
-            }`}>
-              <span className="text-[11px] font-semibold uppercase tracking-wider block text-slate-500">
-                Situação Financeira
-              </span>
-              <span className={`text-sm font-bold flex items-center gap-1 mt-0.5 ${
-                temAtraso ? 'text-rose-700' : 'text-emerald-700'
+            {canFinance && (
+              <div className={`flex-1 lg:flex-initial p-3 rounded-xl border min-w-[140px] ${
+                temAtraso ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'
               }`}>
-                {temAtraso ? (
-                  <>
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>Em Atraso</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>Em Dia</span>
-                  </>
-                )}
-              </span>
-            </div>
+                <span className="text-[11px] font-semibold uppercase tracking-wider block text-slate-500">
+                  Situação Financeira
+                </span>
+                <span className={`text-sm font-bold flex items-center gap-1 mt-0.5 ${
+                  temAtraso ? 'text-rose-700' : 'text-emerald-700'
+                }`}>
+                  {temAtraso ? (
+                    <>
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>Em Atraso</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Em Dia</span>
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -343,20 +345,22 @@ export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamen
           <span>Fotos & Exames ({(paciente.fotos || []).length})</span>
         </button>
 
-        <button
-          onClick={() => setActiveTab('financeiro')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'financeiro'
-              ? 'border-sky-600 text-sky-600 bg-white shadow-sm'
-              : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-          }`}
-        >
-          <DollarSign className="w-4 h-4" />
-          <span>Financeiro do Paciente</span>
-          {temAtraso && (
-            <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-          )}
-        </button>
+        {canFinance && (
+          <button
+            onClick={() => setActiveTab('financeiro')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl border-b-2 transition-all whitespace-nowrap ${
+              activeTab === 'financeiro'
+                ? 'border-sky-600 text-sky-600 bg-white shadow-sm'
+                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
+            }`}
+          >
+            <DollarSign className="w-4 h-4" />
+            <span>Financeiro do Paciente</span>
+            {temAtraso && (
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+            )}
+          </button>
+        )}
 
         <button
           onClick={() => setActiveTab('agendamentos')}
@@ -895,6 +899,7 @@ export default function ProntuarioView({ pacienteId, onBack, onOpenNovoAgendamen
           onClose={() => setIsNovaEvolucaoOpen(false)}
           paciente={paciente}
           onCreated={handleCreatedEvolucao}
+          canFinance={canFinance}
         />
       )}
 

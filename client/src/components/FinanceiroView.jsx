@@ -9,7 +9,8 @@ import ModalBaixaPagamento from './ModalBaixaPagamento';
 
 export default function FinanceiroView({ 
   onSelectPaciente, 
-  onOpenNovoPagamento 
+  onOpenNovoPagamento,
+  canHealth = true
 }) {
   const [pagamentos, setPagamentos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -287,12 +288,23 @@ export default function FinanceiroView({
                     >
                       {/* Paciente */}
                       <td className="px-6 py-4">
-                        <button
-                          onClick={() => onSelectPaciente(pag.pacienteId)}
-                          className="font-bold text-slate-900 hover:text-sky-600 transition-colors text-left block"
-                        >
-                          {pag.pacienteNome}
-                        </button>
+                        {canHealth ? (
+                          <button
+                            onClick={() => onSelectPaciente(pag.pacienteId)}
+                            className="font-bold text-slate-900 hover:text-sky-600 transition-colors text-left block cursor-pointer"
+                            title="Abrir prontuário do paciente"
+                          >
+                            {pag.pacienteNome}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => setBusca(pag.pacienteNome)}
+                            className="font-bold text-slate-900 hover:text-emerald-700 transition-colors text-left block cursor-pointer"
+                            title="Filtrar lançamentos deste paciente"
+                          >
+                            {pag.pacienteNome}
+                          </button>
+                        )}
                         <span className="text-[11px] text-slate-400">
                           Código: {pag.pacienteId}
                         </span>

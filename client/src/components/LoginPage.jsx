@@ -3,7 +3,7 @@ import { Lock, User, Eye, EyeOff, ShieldCheck, Sparkles, AlertCircle, ArrowRight
 import { api } from '../services/api';
 
 export default function LoginPage({ onLoginSuccess }) {
-  const [username, setUsername] = useState('Naelsrc');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -51,14 +51,14 @@ export default function LoginPage({ onLoginSuccess }) {
 
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[11px] font-semibold mb-2">
               <Sparkles className="w-3 h-3" />
-              <span>Acesso Exclusivo do Profissional</span>
+              <span>Acesso por Perfil • Saúde, Financeiro & Gestão</span>
             </div>
 
             <h1 className="text-2xl font-black tracking-tight text-white">
               Dr. Nael Odontologia
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Sistema de Gestão Clínica, Prontuários & Finanças
+              Sistema Modular de Gestão Clínica, Prontuários & Finanças
             </p>
           </div>
 
@@ -81,7 +81,7 @@ export default function LoginPage({ onLoginSuccess }) {
                 <input
                   type="text"
                   required
-                  placeholder="Seu usuário (Ex: Naelsrc)"
+                  placeholder="Digite seu usuário (Ex: Naelsrc)"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full text-sm pl-10 pr-4 py-2.5 rounded-xl bg-slate-950/70 border border-slate-700/80 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all"
